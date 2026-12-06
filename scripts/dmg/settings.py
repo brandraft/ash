@@ -1,7 +1,7 @@
 # dmgbuild settings for Ash.dmg (see scripts/make-dmg.sh).
 # The window is 600 x 400 points, matching Resources/dmg-background.tiff.
 app = defines["app"]
-format = "UDZO"
+format = "ULFO"
 files = [app]
 symlinks = {"Applications": "/Applications"}
 icon = defines["icon"]

@@ -4,8 +4,7 @@
 # publishes a GitHub release with Ash.dmg, and updates brandraft/homebrew-tap.
 # Runs on a Mac whose keychain holds the signing identity; the certificate
 # never goes to CI. Needs $ASH_SIGN_IDENTITY, the notarize.sh key variables,
-# gh (with access to brandraft/ash and brandraft/homebrew-tap), cargo, jq
-# and python3.
+# gh (with access to brandraft/ash and brandraft/homebrew-tap) and python3.
 set -eu
 cd "$(dirname "$0")/.."
 version=${1:?usage: scripts/release.sh <version> [notes], e.g. 0.2.2}
@@ -29,9 +28,7 @@ gh repo view "$tap_repo" >/dev/null 2>&1 || fail "cannot access Homebrew tap $ta
 sha=$(git rev-parse HEAD)
 build=$(date -u +%Y%m%d%H%M)
 
-cargo test --release --locked --manifest-path numbat-ffi/Cargo.toml
-./scripts/build-numbat.sh
-swift test -c release
+swift test -c release -Xswiftc -Osize
 ASH_BUILD_NUMBER=$build ./scripts/bundle.sh
 ! grep -q "is answered once the calculator arrives" build/Ash.app/Contents/MacOS/Ash || fail "development tools are compiled in"
 ./scripts/notarize.sh build/Ash.app

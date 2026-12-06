@@ -19,7 +19,9 @@ public enum Results {
         usage: Usage,
         engine: SearchEngine,
         calculate: (String) -> String?,
-        now: Date = .now
+        now: Date = .now,
+        frontmostBundleID: String? = nil,
+        keyboardLayout: KeyboardLayout = .qwerty
     ) -> [ResultItem] {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return [] }
@@ -27,7 +29,8 @@ public enum Results {
         if let answer = calculate(trimmed) { rows.append(.calculation(answer)) }
         let website = URLDetector.url(for: trimmed)
         let slots = maxRows - rows.count - (website == nil ? 0 : 1) - 1
-        let apps = Ranker.rank(trimmed, in: index, usage: usage, limit: slots, now: now)
+        let apps = Ranker.rank(trimmed, in: index, usage: usage, limit: slots, now: now,
+                               frontmostBundleID: frontmostBundleID, keyboardLayout: keyboardLayout)
         let exact = apps.first.map { Query($0.name).compact == Query(trimmed).compact } ?? false
         if let website, !exact { rows.append(.website(website)) }
         rows += apps.map(ResultItem.open)

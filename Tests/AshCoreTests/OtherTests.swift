@@ -13,6 +13,13 @@ let timingAsserted = ProcessInfo.processInfo.environment["CI"] == nil
         ("news.ycombinator.com/item?id=1", "https://news.ycombinator.com/item?id=1"),
         ("https://example.org/a b".replacingOccurrences(of: " b", with: ""), "https://example.org/a"),
         ("http://localhost:3000/x", "http://localhost:3000/x"),
+        ("raspberrypi.local", "http://raspberrypi.local"),
+        ("foo.local:3000", "http://foo.local:3000"),
+        ("foo.localhost", "http://foo.localhost"),
+        ("app.localhost:3000", "http://app.localhost:3000"),
+        ("nas.INTERNAL/files", "http://nas.INTERNAL/files"),
+        ("dev.test", "http://dev.test"),
+        ("https://dev.test", "https://dev.test"),
         ("localhost:3000", "http://localhost:3000"),
         ("192.168.1.1", "http://192.168.1.1"),
         ("10.0.0.2:8080/admin", "http://10.0.0.2:8080/admin"),
@@ -28,7 +35,7 @@ let timingAsserted = ProcessInfo.processInfo.environment["CI"] == nil
     }
 
     @Test(arguments: ["safari", "node.js", "file.txt", "3.14", "1.2.3.4.5", "999.1.1.1", "hello world.com",
-                      "javascript://x", "file:///etc", "localhost:abc", "-bad.com", "a..com", "v1.2",
+                      "javascript://x", "file:///etc", "localhost:abc", "-bad.com", "a..com", "a..local", "-bad.test", "v1.2",
                       "main.py", "README.md", "app.zip", "12:30",
                       // Characters that are numbers but not ASCII digits once crashed Ash.
                       "١.١.١.١", "1.1.1.½", "1.2.3.٣:80", "localhost:٨٠", "nas:½"])
@@ -48,7 +55,7 @@ let timingAsserted = ProcessInfo.processInfo.environment["CI"] == nil
     <Cube currency="GBP" rate="0.85"/></Cube></Cube></gesmes:Envelope>
     """
 
-    @Test func evaluatesThroughTheBridge() throws {
+    @Test func evaluatesThroughAshCore() throws {
         let calc = try #require(Calculator(ratesXML: Self.rates))
         #expect(calc.evaluate("2+2") == "4")
         #expect(calc.evaluate("5 km in miles") == "3.10686 mi")
@@ -71,7 +78,7 @@ let timingAsserted = ProcessInfo.processInfo.environment["CI"] == nil
 }
 
 @Suite struct ResultsTests {
-    let index = fixtureIndex()
+    let index = SearchIndex([Launchable(id: "zoom", name: "zoom.us", kind: .app, url: URL(filePath: "/zoom.app"))])
 
     func rows(_ text: String) -> [ResultItem] {
         Results.make(for: text, index: index, usage: Usage(), engine: .google, calculate: { $0 == "2+2" ? "4" : nil })
@@ -95,6 +102,21 @@ let timingAsserted = ProcessInfo.processInfo.environment["CI"] == nil
         let r = Results.make(for: text, index: index, usage: Usage(), engine: .google, calculate: calc.evaluate)
         #expect(r.first == .calculation(answer))
         #expect(r.last == .webSearch(text, .google))
+    }
+
+    @Test func contextualResultsWithRemappedKeyboard() {
+        let apps = ["Mail", "Maps"].map { Launchable(id: $0, name: $0, kind: .app, url: URL(filePath: "/\($0).app")) }
+        let index = SearchIndex(apps)
+        let now = Date.now
+        var usage = Usage()
+        usage.record("Mail", query: "", frontmostBundleID: "writer", now: now)
+        usage.record("Maps", query: "", frontmostBundleID: "planner", now: now)
+        let layout = KeyboardLayout(mapping: ["ж": "m", "ф": "a"])
+        for (context, expected) in [("writer", apps[0]), ("planner", apps[1])] {
+            let rows = Results.make(for: "жф", index: index, usage: usage, engine: .google, calculate: { _ in nil },
+                                    now: now, frontmostBundleID: context, keyboardLayout: layout)
+            #expect(rows.first == .open(expected))
+        }
     }
 
     @Test func neverMoreThanMaxRows() {
@@ -148,11 +170,28 @@ let timingAsserted = ProcessInfo.processInfo.environment["CI"] == nil
         #expect(Catalog.disambiguated([app("/Applications/Chrome.app")]).map(\.name) == ["Chrome"])
     }
 
-    /// Opening Ash rescans with the previous scan in hand.
+    /// A watcher event rescans with the previous scan in hand.
     @Test func rescanIsFast() {
         let first = Catalog.scan()
         let elapsed = ContinuousClock().measure { _ = Catalog.scan(reusing: first) }
         print("catalog: rescan \(elapsed), \(first.count) apps")
         if timingAsserted { #expect(elapsed < .milliseconds(20), "rescan took \(elapsed)") }
+    }
+}
+
+@Suite struct AddressParsingTests {
+    @Test(arguments: ["[::1]:3000", "http://[::1]:8080", "[2001:db8::1]/a", "münchen.de", "bücher.рф"])
+    func networkAddress(_ text: String) { #expect(URLDetector.url(for: text) != nil) }
+
+    @Test(arguments: ["[::1", "[::1]bad", "[::1]:65536", "[abc]:80", "http://[::1]:bad", "host:１２", "[::1]:", "1.1.1.½"])
+    func malformed(_ text: String) { #expect(URLDetector.url(for: text) == nil) }
+
+    @Test func generatedAddresses() {
+        let parts = ["1", "١", "½", "[", "]", "abc", "65536", "0", "", "::", "%", "💻"]
+        for a in parts { for b in parts { for c in parts {
+            if let url = URLDetector.url(for: a + "." + b + ":" + c) {
+                #expect(url.host() != nil)
+            }
+        } } }
     }
 }
