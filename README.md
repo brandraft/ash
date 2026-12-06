@@ -4,8 +4,12 @@
 
 <p align="center">A fast, accurate, native launcher for macOS.</p>
 
+```sh
+brew install --cask brandraft/tap/ash
+```
+
 <p align="center">
-  <a href="https://github.com/brandraft/ash/releases/latest/download/Ash.dmg"><b>Download Ash</b></a><br>
+  or <a href="https://github.com/brandraft/ash/releases/latest/download/Ash.dmg"><b>download Ash.dmg</b></a><br>
   <sub>Apple silicon · macOS 26 or later · signed and notarized</sub>
 </p>
 
@@ -15,19 +19,12 @@ Press ⌥Space, type a few letters, and press Return.
 
 ## Install
 
-With [Homebrew](https://brew.sh):
+Use [Homebrew](https://brew.sh) (above), or open the DMG and drag Ash to
+Applications. To update, run `brew upgrade --cask ash`, or install a newer DMG
+the same way.
 
-```sh
-brew install --cask brandraft/tap/ash
-```
-
-Or open `Ash.dmg` above and drag Ash to Applications.
-
-To update, run `brew upgrade --cask ash` or replace Ash from a newer DMG.
-
-To uninstall with Homebrew, run `brew uninstall --cask --zap ash`. If you
-installed from the DMG, quit Ash from its menu bar item, delete it, and remove
-its data:
+To uninstall, run `brew uninstall --cask --zap ash`. If you installed from the
+DMG, quit Ash from its menu bar item, delete it, and remove its data:
 
 ```sh
 rm -rf ~/Library/Application\ Support/Ash ~/Library/Caches/Ash
