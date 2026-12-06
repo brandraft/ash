@@ -15,10 +15,19 @@ Press ⌥Space, type a few letters, and press Return.
 
 ## Install
 
-Open the DMG and drag Ash to Applications. To update, do the same with a newer
-DMG.
+With [Homebrew](https://brew.sh):
 
-To uninstall, quit Ash from its menu bar item, delete it, and remove its data:
+```sh
+brew install --cask brandraft/tap/ash
+```
+
+Or open `Ash.dmg` above and drag Ash to Applications.
+
+To update, run `brew upgrade --cask ash` or replace Ash from a newer DMG.
+
+To uninstall with Homebrew, run `brew uninstall --cask --zap ash`. If you
+installed from the DMG, quit Ash from its menu bar item, delete it, and remove
+its data:
 
 ```sh
 rm -rf ~/Library/Application\ Support/Ash ~/Library/Caches/Ash
