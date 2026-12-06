@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Calculator tests
+        run: cargo test --release --locked --manifest-path numbat-ffi/Cargo.toml
+      - name: Build calculator library
+        run: ./scripts/build-numbat.sh
+      - name: App tests
+        run: swift test -c release
+      - name: Build Ash.app
+        run: ./scripts/bundle.sh
+      - name: Build Ash.app with development tools
+        run: ASH_DEV=1 ./scripts/bundle.sh

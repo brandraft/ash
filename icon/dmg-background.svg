@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" width="600" height="400">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f3f0"/><stop offset="1" stop-color="#e3e1dc"/></linearGradient>
+<linearGradient id="shaft" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6e6d6a"/><stop offset="1" stop-color="#262626"/></linearGradient>
+</defs>
+<rect width="600" height="400" fill="url(#bg)"/>
+<!-- The arrow: solid near Applications, crumbling into ash toward Ash. -->
+<g>
+  <rect x="262" y="186" width="70" height="8" fill="url(#shaft)"/>
+  <path d="M330 174 L352 190 L330 206 Z" fill="#262626" stroke="#262626" stroke-width="3" stroke-linejoin="round"/>
+  <rect x="252" y="186" width="7" height="8" fill="#76756f"/>
+  <rect x="243" y="190" width="6" height="4" fill="#85847f"/>
+  <rect x="246" y="179" width="5" height="5" fill="#94938e" transform="rotate(-12 248.5 181.5)"/>
+  <rect x="234" y="185" width="5" height="5" fill="#a3a29d" transform="rotate(15 236.5 187.5)"/>
+  <rect x="238" y="171" width="4" height="4" fill="#b2b1ac" transform="rotate(-18 240 173)"/>
+  <rect x="226" y="176" width="4" height="4" fill="#c0bfba" transform="rotate(10 228 178)"/>
+</g>
+<text x="300" y="318" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue'" font-size="16" font-weight="600" fill="#2b2b2b">Drag Ash to Applications</text>
+<text x="300" y="342" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue'" font-size="13" fill="#6b6a66">Then open it and press ⌥Space</text>
+</svg>

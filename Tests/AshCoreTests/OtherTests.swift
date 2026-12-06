@@ -1,0 +1,158 @@
+import Foundation
+import Testing
+@testable import AshCore
+
+/// Wall-clock budgets hold on a Mac, not on shared CI machines.
+let timingAsserted = ProcessInfo.processInfo.environment["CI"] == nil
+
+@Suite struct URLDetectorTests {
+    @Test(arguments: [
+        ("github.com", "https://github.com"),
+        ("github.com/Brandraft", "https://github.com/Brandraft"),
+        ("brandraft.dev", "https://brandraft.dev"),
+        ("news.ycombinator.com/item?id=1", "https://news.ycombinator.com/item?id=1"),
+        ("https://example.org/a b".replacingOccurrences(of: " b", with: ""), "https://example.org/a"),
+        ("http://localhost:3000/x", "http://localhost:3000/x"),
+        ("localhost:3000", "http://localhost:3000"),
+        ("192.168.1.1", "http://192.168.1.1"),
+        ("10.0.0.2:8080/admin", "http://10.0.0.2:8080/admin"),
+        ("box.example.ts.net:8080", "https://box.example.ts.net:8080"),
+        ("nas:5000", "http://nas:5000"),
+        ("docs.rs", "https://docs.rs"),
+        ("brew.sh", "https://brew.sh"),
+        ("www.example.md", "https://www.example.md"),
+        ("example.md/notes", "https://example.md/notes"),
+    ])
+    func detects(text: String, expected: String) {
+        #expect(URLDetector.url(for: text)?.absoluteString == expected)
+    }
+
+    @Test(arguments: ["safari", "node.js", "file.txt", "3.14", "1.2.3.4.5", "999.1.1.1", "hello world.com",
+                      "javascript://x", "file:///etc", "localhost:abc", "-bad.com", "a..com", "v1.2",
+                      "main.py", "README.md", "app.zip", "12:30",
+                      // Characters that are numbers but not ASCII digits once crashed Ash.
+                      "١.١.١.١", "1.1.1.½", "1.2.3.٣:80", "localhost:٨٠", "nas:½"])
+    func rejects(text: String) {
+        #expect(URLDetector.url(for: text) == nil)
+    }
+
+    @Test func searchEngineEncodesQuery() {
+        let url = SearchEngine.google.url(for: "c++ & rust?")
+        #expect(url?.absoluteString == "https://www.google.com/search?q=c%2B%2B%20%26%20rust%3F")
+    }
+}
+
+@Suite struct CalculatorTests {
+    static let rates = """
+    <gesmes:Envelope><Cube><Cube time="2026-11-06"><Cube currency="USD" rate="1.10"/>
+    <Cube currency="GBP" rate="0.85"/></Cube></Cube></gesmes:Envelope>
+    """
+
+    @Test func evaluatesThroughTheBridge() throws {
+        let calc = try #require(Calculator(ratesXML: Self.rates))
+        #expect(calc.evaluate("2+2") == "4")
+        #expect(calc.evaluate("5 km in miles") == "3.10686 mi")
+        #expect(calc.evaluate("11 usd to eur") == "10.00 €")
+        #expect(calc.evaluate("safari") == nil)
+        #expect(calc.evaluate("2 +") == nil)
+        #expect(calc.evaluate("$11 to eur") == "10.00 €")
+        #expect(calc.evaluate("100 + 20%") == "120")
+    }
+
+    @Test func evaluationIsFast() throws {
+        let calc = try #require(Calculator(ratesXML: Self.rates))
+        let clock = ContinuousClock()
+        let elapsed = clock.measure {
+            for _ in 0..<100 { _ = calc.evaluate("12.5 kg to lb") }
+        }
+        print("calculator: \(elapsed / 100) per evaluation")
+        if timingAsserted { #expect(elapsed / 100 < .milliseconds(2), "\(elapsed / 100) per evaluation") }
+    }
+}
+
+@Suite struct ResultsTests {
+    let index = fixtureIndex()
+
+    func rows(_ text: String) -> [ResultItem] {
+        Results.make(for: text, index: index, usage: Usage(), engine: .google, calculate: { $0 == "2+2" ? "4" : nil })
+    }
+
+    @Test func calculationComesFirstAndSearchLast() {
+        let r = rows("2+2")
+        #expect(r.first == .calculation("4"))
+        #expect(r.last == .webSearch("2+2", .google))
+    }
+
+    @Test func addressBeatsFuzzyAppsButNotAnExactName() {
+        #expect(rows("github.com").first == .website(URL(string: "https://github.com")!))
+        if case .open(let app) = rows("zoom.us").first { #expect(app.name == "zoom.us") } else { Issue.record("expected zoom.us app first") }
+    }
+
+    /// The whole path a keystroke takes, with the real calculator.
+    @Test(arguments: [("8*9", "72"), ("8x9", "72"), ("8*9=", "72"), ("2(3+4)", "14"), ("1 000 * 3", "3000")])
+    func realCalculatorAnswersFirst(text: String, answer: String) throws {
+        let calc = try #require(Calculator(ratesXML: nil))
+        let r = Results.make(for: text, index: index, usage: Usage(), engine: .google, calculate: calc.evaluate)
+        #expect(r.first == .calculation(answer))
+        #expect(r.last == .webSearch(text, .google))
+    }
+
+    @Test func neverMoreThanMaxRows() {
+        #expect(rows("e").count <= Results.maxRows)
+        #expect(rows("").isEmpty)
+    }
+}
+
+/// These read the real disk, so they describe the Mac running the tests.
+@Suite struct CatalogTests {
+    @Test func findsSystemAppsWherever_macOS_putsThem() {
+        let names = Set(Catalog.apps().map(\.name))
+        for name in ["Safari", "Finder", "Terminal", "Calculator", "System Settings", "Activity Monitor", "Keychain Access"] {
+            #expect(names.contains(name), "missing \(name)")
+        }
+    }
+
+    @Test func noDuplicatesAfterResolvingSymlinks() {
+        let apps = Catalog.apps()
+        #expect(Set(apps.map(\.id)).count == apps.count)
+        #expect(apps.filter { $0.name == "Safari" }.count == 1)
+    }
+
+    @Test func appsWithTheSameNameAreToldApart() {
+        let names = Catalog.apps().map(\.name)
+        #expect(Set(names).count == names.count, "\(Dictionary(grouping: names, by: { $0 }).filter { $0.value.count > 1 }.keys)")
+    }
+
+    @Test func settingsPanesHaveRealNames() {
+        let panes = Catalog.settingsPanes().map(\.name)
+        #expect(panes.contains("Bluetooth"))
+        #expect(panes.contains { Query($0).compact == Query("wifi").compact })
+        #expect(panes.contains("Battery") || panes.contains("Energy"))
+        #expect(!panes.contains { $0.hasSuffix("Extension") })
+    }
+
+    @Test func onlyXcodeContributesAppsFromInsideItself() {
+        let ids = Catalog.apps().map(\.id)
+        #expect(!ids.contains { $0.contains("/Finder.app/Contents/") })
+        #expect(ids.filter { $0.contains(".app/Contents/") }.allSatisfy { $0.contains("Xcode") })
+    }
+
+    @Test func clashingNamesSayWhereEachCopyLives() {
+        func app(_ path: String) -> Launchable {
+            Launchable(id: path, name: "Chrome", kind: .app, url: URL(fileURLWithPath: path))
+        }
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let named = Catalog.disambiguated([app("/Applications/Chrome.app"), app(home + "/Applications/Chrome.app")]).map(\.name)
+        #expect(named == ["Chrome (/Applications)", "Chrome (~/Applications)"])
+        // Once the copy is gone, the original name comes back.
+        #expect(Catalog.disambiguated([app("/Applications/Chrome.app")]).map(\.name) == ["Chrome"])
+    }
+
+    /// Opening Ash rescans with the previous scan in hand.
+    @Test func rescanIsFast() {
+        let first = Catalog.scan()
+        let elapsed = ContinuousClock().measure { _ = Catalog.scan(reusing: first) }
+        print("catalog: rescan \(elapsed), \(first.count) apps")
+        if timingAsserted { #expect(elapsed < .milliseconds(20), "rescan took \(elapsed)") }
+    }
+}

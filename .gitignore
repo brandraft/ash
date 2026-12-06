@@ -1,0 +1,6 @@
+.build/
+build/
+numbat-ffi/target/
+*.xcodeproj/
+.swiftpm/
+.DS_Store

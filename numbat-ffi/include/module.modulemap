@@ -1,0 +1,5 @@
+module AshNumbat {
+    header "ash_numbat.h"
+    link "ash_numbat"
+    export *
+}
