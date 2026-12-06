@@ -38,10 +38,9 @@ from the European Central Bank.
 
 ## Building from source
 
-Requires an Apple silicon Mac with macOS 26+, Xcode 26+, Rust and jq.
+Requires an Apple silicon Mac with macOS 26+, Xcode 26+.
 
 ```sh
-./scripts/build-numbat.sh   # the calculator, as a static library
 swift test -c release
 ./scripts/bundle.sh         # build/Ash.app, ad hoc signed
 ```
@@ -51,6 +50,4 @@ swift test -c release
 - **Source code:** MIT. See [`LICENSE`](LICENSE).
 - **Artwork:** the app icon in `icon/` and the README images in `docs/` are
   owned by Brandraft. All rights reserved; reuse requires permission and attribution.
-- **Third party:** the calculator is [Numbat](https://github.com/sharkdp/numbat)
-  (MIT or Apache 2.0); About Ash lists every compiled-in crate and its license.
-  The top-level domain list comes from [IANA](https://data.iana.org/TLD/tlds-alpha-by-domain.txt).
+- The top-level domain list comes from [IANA](https://data.iana.org/TLD/tlds-alpha-by-domain.txt).

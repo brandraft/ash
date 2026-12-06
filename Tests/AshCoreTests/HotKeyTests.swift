@@ -100,3 +100,17 @@ import Testing
         #expect(Installation.isInApplications(URL(fileURLWithPath: path), home: "/Users/me") == installed)
     }
 }
+
+extension HotKeyTests {
+    @Test func malformedSpotlightParameters() {
+        let prefs: [String: Any] = ["64": ["enabled": true, "value": ["parameters": [32, 49]]]]
+        #expect(!HotKey.commandSpace.isTakenBySpotlight(prefs: prefs))
+    }
+}
+
+extension InstallationTests {
+    @Test func resolvesDotDotBeforeTestingMembership() {
+        let url = URL(filePath: "/Applications/../Library/Tools.app")
+        #expect(!Installation.isInApplications(url))
+    }
+}

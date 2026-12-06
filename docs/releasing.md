@@ -9,7 +9,7 @@ CI).
 - Keychain signing identity exported as `ASH_SIGN_IDENTITY`
 - App Store Connect API key exported as `ASC_KEY_ID`, `ASC_ISSUER_ID`, and `ASC_PRIVATE_KEY_PATH`
 - `gh` logged in with push access to `brandraft/ash` and `brandraft/homebrew-tap`
-- `cargo`, `jq`, and `python3`
+- `python3`
 
 ## Cut a release
 
