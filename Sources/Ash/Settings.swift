@@ -163,7 +163,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     func refresh() {
         let active = hotKeys.slot.active
         popup.selectItem(at: HotKey.all.firstIndex(of: active ?? refused ?? HotKey.saved()) ?? 0)
-        welcomeBody.stringValue = active.map { "Press \($0.title) anywhere to open Ash. Type to find an app or a setting, calculate, convert, or open a website." }
+        welcomeBody.stringValue = active.map { "Press \($0.title) anywhere to open Ash." }
             ?? "Choose a shortcut below to open Ash."
 
         let spotlight = active.map { $0.isTakenBySpotlight(prefs: HotKey.systemPrefs()) } ?? false
