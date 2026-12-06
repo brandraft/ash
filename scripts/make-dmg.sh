@@ -11,7 +11,7 @@ if [ ! -x "$venv/bin/dmgbuild" ]; then
   "$venv/bin/pip" install --quiet --disable-pip-version-check --only-binary :all: --require-hashes -r scripts/dmg/requirements.txt
 fi
 rm -f build/Ash.dmg
-"$venv/bin/dmgbuild" -s scripts/dmg/settings.py -D app=build/Ash.app -D icon=Resources/Ash.icns \
+"$venv/bin/dmgbuild" -s scripts/dmg/settings.py -D app=build/Ash.app -D icon=build/Ash.app/Contents/Resources/Ash.icns \
   -D background=Resources/dmg-background.tiff Ash build/Ash.dmg > /dev/null
 if [ -n "${ASH_SIGN_IDENTITY:-}" ]; then
   codesign --timestamp --sign "$ASH_SIGN_IDENTITY" build/Ash.dmg

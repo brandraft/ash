@@ -332,16 +332,18 @@ enum Automation {
         /// The template glyph tinted as the menu bar draws it, at 1x and 2x.
         func glyph() {
             let glyph = MenuBarIcon.image()
+            let bounds = NSRect(origin: .zero, size: glyph.size)
             for (theme, ink) in [("dark", NSColor.white), ("light", NSColor.black)] {
                 for scale in [1, 2] {
-                    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 20 * scale, pixelsHigh: 16 * scale, bitsPerSample: 8,
-                                               samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-                    rep.size = NSSize(width: 20, height: 16)
+                    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(bounds.width) * scale, pixelsHigh: Int(bounds.height) * scale,
+                                               bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                               bytesPerRow: 0, bitsPerPixel: 0)!
+                    rep.size = bounds.size
                     NSGraphicsContext.saveGraphicsState()
                     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-                    glyph.draw(in: NSRect(x: 0, y: 0, width: 20, height: 16))
+                    glyph.draw(in: bounds)
                     ink.set()
-                    NSRect(x: 0, y: 0, width: 20, height: 16).fill(using: .sourceIn)
+                    bounds.fill(using: .sourceIn)
                     NSGraphicsContext.restoreGraphicsState()
                     try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("menubar-\(theme)@\(scale)x.png"))
                 }

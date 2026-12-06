@@ -5,6 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key><string>en</string>
 	<key>CFBundleExecutable</key><string>Ash</string>
 	<key>CFBundleIconFile</key><string>Ash</string>
+	<key>CFBundleIconName</key><string>Ash</string>
 	<key>CFBundleIdentifier</key><string>dev.brandraft.ash</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundleName</key><string>Ash</string>

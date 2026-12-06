@@ -14,7 +14,11 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 # shellcheck disable=SC2086
 cp "$(swift build -c release $flags --show-bin-path)/Ash" "$app/Contents/MacOS/Ash"
 cp Resources/Info.plist "$app/Contents/Info.plist"
-cp Resources/Ash.icns "$app/Contents/Resources/Ash.icns"
+# icon/Ash.icon becomes Assets.car (light, dark, clear and tinted) and Ash.icns.
+xcrun actool icon/Ash.icon --compile "$app/Contents/Resources" --app-icon Ash --include-all-app-icons \
+  --output-partial-info-plist build/icon.plist --platform macosx --target-device mac \
+  --minimum-deployment-target 26.0 --development-region en --enable-on-demand-resources NO \
+  --errors --warnings --output-format human-readable-text > build/actool.txt || { cat build/actool.txt; exit 1; }
 # The About panel shows Credits.rtf: the licenses of everything compiled in.
 ./scripts/make-credits.sh "$app/Contents/Resources/Credits.rtf" > /dev/null
 # release.sh sets ASH_BUILD_NUMBER so every release has its own build number.

@@ -36,7 +36,7 @@ spctl --assess --type open --context context:primary-signature build/Ash.dmg
 mount=$(mktemp -d)
 hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mount" build/Ash.dmg
 trap 'hdiutil detach -quiet "$mount" 2>/dev/null || true' EXIT
-cmp -s "$mount/Ash.app/Contents/Resources/Ash.icns" Resources/Ash.icns || fail "the DMG's app icon is not Resources/Ash.icns"
+[ -f "$mount/Ash.app/Contents/Resources/Assets.car" ] || fail "the DMG's app has no icon"
 [ -f "$mount/.background.tiff" ] && [ -f "$mount/.VolumeIcon.icns" ] && [ -L "$mount/Applications" ] \
   || fail "the DMG's window layout is missing"
 [ "$(plutil -extract CFBundleShortVersionString raw "$mount/Ash.app/Contents/Info.plist")" = "$version" ] || fail "wrong version in the DMG"
