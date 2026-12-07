@@ -127,7 +127,8 @@ final class IconAtlas {
             var paths: [String: String] = [:]
             var keys: [String: String] = [:]
             let settings = items.first { $0.id == Self.settingsPath }
-            for item in items {
+            // Commands draw a symbol instead of an icon.
+            for item in items where !item.isCommand {
                 let source = item.kind == .settingsPane ? settings : item
                 let path = source?.id ?? Self.settingsPath
                 let key = "\(path)|\(source?.modified.timeIntervalSinceReferenceDate.bitPattern ?? 0)|\(source?.infoModified?.timeIntervalSinceReferenceDate.bitPattern ?? 0)"

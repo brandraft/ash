@@ -10,6 +10,18 @@ public enum Ranker {
         let weakTypo: Bool
     }
 
+    /// Apps win ties: "Music" is the app before the folder, "Displays" the
+    /// pane only when no app is called that. The Lock Screen command comes
+    /// before the Lock Screen pane.
+    static func kindPenalty(_ kind: Launchable.Kind) -> Double {
+        switch kind {
+        case .app: 0
+        case .folder: 0.5
+        case .command: 0.7
+        case .settingsPane: 0.75
+        }
+    }
+
     public static func rank(_ text: String, in index: SearchIndex, usage: Usage, limit: Int = 8,
                             now: Date = .now, frontmostBundleID: String? = nil,
                             keyboardLayout: KeyboardLayout = .qwerty) -> [Launchable] {
@@ -62,6 +74,9 @@ public enum Ranker {
                 } while i < index.length.count && Int(index.itemIndex[i]) == item
                 guard let match = best else { continue }
                 let app = index.items[item]
+                // A command acts at once, so it needs a deliberate query: at
+                // least two letters that start its words, never a loose match.
+                if app.isCommand && (query.compact.count < 2 || match.tier < .wordChunks) { continue }
                 var tier = effectiveTier(match, penalty)
                 strong = strong || tier >= Double(Match.Tier.prefix.rawValue)
                 let picked = usage.preference(app.id, key: key, decay: decay)
@@ -70,7 +85,7 @@ public enum Ranker {
                 let f = usage.frecency(app.id, decay: decay)
                 let transition = usage.transitionScore(from: context, to: app.id, decay: decay)
                 let quality = match.quality * 3 + 5 * f / (f + 10) + 2 * transition / (transition + 1)
-                    - penalty - (app.kind == .settingsPane ? 0.75 : 0) - Double(index.nameLength[item]) * 0.001
+                    - penalty - kindPenalty(app.kind) - Double(index.nameLength[item]) * 0.001
                 let c = Candidate(item: item, tier: tier, quality: quality, weakTypo: match.tier == .typo && match.quality < 0.5 && picked <= 0)
                 if c.weakTypo { if !strong { insert(c, into: &weak) } }
                 else { insert(c, into: &top) }

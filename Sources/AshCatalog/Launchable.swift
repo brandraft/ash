@@ -1,8 +1,9 @@
 import Foundation
 
-/// Something Ash can open by name: an app or a System Settings pane.
+/// Something Ash can open or do by name: an app, a System Settings pane, a
+/// folder, or one of Ash's own commands.
 public struct Launchable: Sendable, Hashable, Identifiable {
-    public enum Kind: Sendable, Hashable { case app, settingsPane }
+    public enum Kind: Sendable, Hashable { case app, settingsPane, folder, command(SystemCommand) }
 
     /// Resolved path of the bundle. Stable across launches, so usage is keyed by it.
     public let id: String
@@ -12,7 +13,8 @@ public struct Launchable: Sendable, Hashable, Identifiable {
     public let searchTerms: [String]
     public let infoModified: Date?
     public let kind: Kind
-    /// What to open: the bundle for apps, an `x-apple.systempreferences:` URL for panes.
+    /// What to open: the bundle for apps, an `x-apple.systempreferences:` URL for
+    /// panes, the folder itself, or an `ash:` URL that names a command.
     public let url: URL
     public let modified: Date
     public let bundleID: String?
@@ -28,6 +30,8 @@ public struct Launchable: Sendable, Hashable, Identifiable {
         self.modified = modified
         self.bundleID = bundleID
     }
+
+    public var isCommand: Bool { if case .command = kind { true } else { false } }
 
     func renamed(_ newName: String) -> Launchable {
         Launchable(id: id, name: newName, aliases: [name] + aliases, searchTerms: searchTerms, kind: kind, url: url, modified: modified, bundleID: bundleID, infoModified: infoModified)

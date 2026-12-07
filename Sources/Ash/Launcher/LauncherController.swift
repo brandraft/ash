@@ -19,6 +19,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     #if ASH_DEV
     var onAnnouncement: (() -> Void)?
     var onOpen: ((ResultItem) -> Void)?
+    /// Show in Finder, Copy Path, Quit and Force Quit, after the panel hides.
+    var onAction: ((ResultAction, ResultItem) -> Void)?
+    var resultList: ResultListView { list }
     #endif
 
     override init() {
@@ -30,7 +33,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         content.addSubview(searchBar)
         content.addSubview(separator)
         list.onHover = { [weak self] in self?.select($0) }
-        list.onClick = { [weak self] in self?.select($0); self?.perform() }
+        list.onClick = { [weak self] index, flags in
+            self?.select(index)
+            self?.perform(ResultAction(returnWith: flags) ?? .open)
+        }
+        list.onPress = { [weak self] in self?.select($0); self?.perform() }
         content.addSubview(list)
         glass.cornerRadius = Metrics.cornerRadius
         // A light wash of the window color keeps text legible over busy wallpapers.
@@ -46,6 +53,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         panel.contentView = root
         panel.delegate = self
         panel.onCommandReturn = { [weak self] in self?.searchWeb() }
+        panel.onReturn = { [weak self] in self?.perform($0) }
+        panel.onCopyPath = { [weak self] in self?.copyPath() }
+        panel.onModifiersChanged = { [weak self] in self?.list.modifiers = $0 }
         store.onIndexChanged = { [weak self] in self?.catalogChanged() }
         store.onResultsChanged = { [weak self] in
             self?.layoutRows()
@@ -111,6 +121,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             let origin = NSPoint(x: visible.midX - Metrics.width / 2, y: top - height)
             if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
         }
+        list.modifiers = NSEvent.modifierFlags.intersection([.command, .shift, .option, .control])
         panel.makeKeyAndOrderFront(nil)
         if shadowDirty {
             shadowDirty = false
@@ -181,9 +192,52 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
     // MARK: Acting
 
-    func perform() {
+    func perform(_ action: ResultAction = .open) {
         guard store.results.indices.contains(store.selected) else { return }
-        open(store.results[store.selected])
+        let item = store.results[store.selected]
+        switch action {
+        case .open:
+            open(item)
+        case .reveal:
+            guard let url = ResultAction.fileURL(item) else { return open(item) }
+            store.recordUsage(for: item)
+            hide()
+            if handledInDevelopment(action, item) { return }
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        case .quit, .forceQuit:
+            guard case .open(let launchable) = item, launchable.kind == .app else { return open(item) }
+            let running = ResultAction.running(item)
+            guard !running.isEmpty else { return NSSound.beep() }
+            hide()
+            if handledInDevelopment(action, item) { return }
+            for app in running { _ = action == .quit ? app.terminate() : app.forceTerminate() }
+        case .copyPath:
+            copyPath()
+        }
+    }
+
+    /// ⌥⌘C, as in Finder: the path of an app or folder, or a website's address.
+    func copyPath() {
+        guard store.results.indices.contains(store.selected) else { return NSSound.beep() }
+        let item = store.results[store.selected]
+        let text: String
+        if let url = ResultAction.fileURL(item) { text = url.path }
+        else if case .website(let url) = item { text = url.absoluteString }
+        else { return NSSound.beep() }
+        hide()
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        _ = handledInDevelopment(.copyPath, item)
+    }
+
+    private func handledInDevelopment(_ action: ResultAction, _ item: ResultItem) -> Bool {
+        #if ASH_DEV
+        if let onAction {
+            onAction(action, item)
+            return true
+        }
+        #endif
+        return false
     }
 
     private func open(_ item: ResultItem) {
@@ -200,11 +254,14 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(answer, forType: .string)
         case .open(let launchable):
-            if launchable.kind == .app {
+            switch launchable.kind {
+            case .app:
                 let config = NSWorkspace.OpenConfiguration()
                 config.activates = true
                 NSWorkspace.shared.openApplication(at: launchable.url, configuration: config)
-            } else {
+            case .command(let command):
+                SystemCommands.run(command)
+            case .settingsPane, .folder:
                 NSWorkspace.shared.open(launchable.url)
             }
         case .website(let url):

@@ -111,6 +111,7 @@ private struct Evaluator {
     var steps = 0
     var calculated = false
     var lastWasGroup = false
+    var lastWasNumber = false
 
     init(_ input: Substring, calculator: Calculator) throws {
         self.calculator = calculator
@@ -192,7 +193,9 @@ private struct Evaluator {
         guard depth <= 32 else { throw CalcError.invalid }
         var left = try primary(depth)
         var grouped = lastWasGroup
-        while let step = try infix(left: &left, grouped: grouped, minimum: minimum) {
+        var literal = lastWasNumber
+        while let step = try infix(left: &left, grouped: grouped, literal: literal, minimum: minimum) {
+            literal = false
             switch step {
             case .postfix: continue
             case .binary(let op, let rightBinding, let consume):
@@ -209,7 +212,7 @@ private struct Evaluator {
 
     enum Step { case postfix, binary(Character, Int, Bool) }
 
-    mutating func infix(left: inout Quantity, grouped: Bool, minimum: Int) throws -> Step? {
+    mutating func infix(left: inout Quantity, grouped: Bool, literal: Bool, minimum: Int) throws -> Step? {
         var op: Character, strength: Int
         var consume = true
         switch token {
@@ -242,7 +245,16 @@ private struct Evaluator {
         case .op("+"): op = "+"; strength = 10
         case .op("-"): op = "-"; strength = 10
         case .op("*"), .name("of"): op = "*"; strength = 20
-        case .op("/"): op = "/"; strength = 20
+        case .op("/"):
+            op = "/"; strength = 20
+            // "1/2 cup" is half a cup, not one per two cups: a fraction of two
+            // plain numbers takes the unit after it as a whole.
+            if literal, left.unit == nil {
+                var peek = lexer
+                if case .number = try peek.next(), case .name(let name) = try peek.next(), calculator.unit(name) != nil {
+                    strength = 26
+                }
+            }
         case .op("^"): op = "^"; strength = 30
         case .op("("): op = "*"; strength = 20; consume = false
         case .name(let name):
@@ -278,9 +290,11 @@ private struct Evaluator {
 
     mutating func primary(_ depth: Int) throws -> Quantity {
         lastWasGroup = false
+        lastWasNumber = false
         switch token {
         case .number(let raw):
             try advance()
+            lastWasNumber = true
             return Quantity(value: try Lexer.magnitude(raw))
         case .op("-"):
             try advance()
@@ -293,6 +307,7 @@ private struct Evaluator {
             guard token == .op(")") else { throw CalcError.invalid }
             try advance()
             lastWasGroup = true
+            lastWasNumber = false
             return q
         case .name(let name):
             try advance()
@@ -317,6 +332,11 @@ private struct Evaluator {
         default: nil
         }
     }
+    /// Zero when `value` is within rounding error of it for an argument of size `x`.
+    static func snapped(_ value: Double, _ x: Double) -> Double {
+        abs(value) < 1e-15 * max(1, abs(x)) ? 0 : value
+    }
+
     static func factorial(_ x: Double) throws -> Magnitude {
         guard let n = Int(exactly: x), (0...170).contains(n) else { throw CalcError.invalid }
         if n <= 20 {
@@ -356,6 +376,7 @@ private struct Evaluator {
         try advance()
         calculated = true
         lastWasGroup = true
+        lastWasNumber = false
         return try Self.applyFunction(name, arg, x, y, z)
     }
 
@@ -370,9 +391,12 @@ private struct Evaluator {
         case "ln": result = log(x)
         case "log", "log10": result = log10(x)
         case "log2": result = log2(x)
-        case "sin": result = sin(x)
-        case "cos": result = cos(x)
-        case "tan": result = tan(x)
+        // sin(pi) is 1.2e-16 in floating point; show the 0 people expect.
+        case "sin": result = snapped(sin(x), x)
+        case "cos": result = snapped(cos(x), x)
+        case "tan":
+            guard snapped(cos(x), x) != 0 else { throw CalcError.invalid }
+            result = snapped(tan(x), x)
         case "asin": result = asin(x)
         case "acos": result = acos(x)
         case "atan": result = atan(x)

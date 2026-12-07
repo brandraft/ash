@@ -15,6 +15,7 @@
 	<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 	<key>LSMinimumSystemVersion</key><string>26.0</string>
 	<key>LSUIElement</key><true/>
+	<key>NSAppleEventsUsageDescription</key><string>Ash asks Finder to empty the Trash, and the login window to restart, shut down or log out, only when you choose those commands.</string>
 	<key>NSHumanReadableCopyright</key><string>© 2026 Brandraft. MIT License.</string>
 	<key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>

@@ -8,11 +8,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let rates = ExchangeRates(cache: URL.cachesDirectory.appending(path: "Ash/eurofxref-daily.xml"))
     private let cache = CatalogCache()
     private var rawCatalog: [Launchable] = []
+    /// Folders and commands, listed again by every scan.
+    private var extras: [Launchable] = []
     private var watcher: CatalogWatcher?
     private var scanning = false
     private var pendingRescan = false
     private var checkingRates = false
-    private(set) lazy var settings = SettingsWindow(hotKeys: hotKeys) { [weak self] in self?.launcher.show() }
+    private(set) lazy var settingsModel = SettingsModel(hotKeys: hotKeys)
+    private(set) lazy var settings = SettingsWindow(model: settingsModel)
+    private(set) lazy var onboarding = OnboardingWindow(settings: settingsModel) { [weak self] in
+        if LoginItem.isInstalled { UserDefaults.standard.set(true, forKey: "Welcomed") }
+        self?.launcher.show()
+    }
     private(set) lazy var hotKeys = HotKeys { [weak self] in self?.launcher.toggle() }
     private(set) lazy var menuBar = MenuBarController(
         hotKeys: hotKeys, showLauncher: { [weak self] in self?.launcher.show() },
@@ -45,7 +52,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         if let cached = cache.load() {
             rawCatalog = cached
-            store.index = Self.index(cached)
+            // Folders and commands arrive with the scan below, so naming
+            // folders never slows the launch.
+            store.index = Self.index(cached, extras: [])
             #if ASH_DEV
             catalogRestoreMS = (CACurrentMediaTime() - restoreStart) * 1000
             #endif
@@ -64,7 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let shadowed = hotKeys.slot.active?.isTakenBySpotlight(prefs: HotKey.systemPrefs()) ?? false
             if !UserDefaults.standard.bool(forKey: "Welcomed") {
                 if LoginItem.isInstalled { UserDefaults.standard.set(true, forKey: "Welcomed") }
-                settings.show(welcome: registered)
+                onboarding.show()
             } else if !registered || shadowed {
                 openSettings()
             }
@@ -83,7 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func openSettings() {
         launcher.hide()
-        settings.show(welcome: false)
+        settings.show()
     }
 
     private func quitOtherCopies() {
@@ -103,28 +112,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         checkRates()
     }
 
-    private nonisolated static func index(_ raw: [Launchable]) -> SearchIndex {
-        SearchIndex(Catalog.disambiguated(raw.filter { $0.kind == .app }) + raw.filter { $0.kind == .settingsPane })
+    private nonisolated static func index(_ raw: [Launchable], extras: [Launchable]) -> SearchIndex {
+        SearchIndex(Catalog.disambiguated(raw.filter { $0.kind == .app }) + raw.filter { $0.kind == .settingsPane } + extras)
     }
 
     private func scanCatalog() {
         guard !scanning else { pendingRescan = true; return }
         scanning = true
         let previous = rawCatalog
+        let previousExtras = extras
         Task.detached(priority: .utility) { [cache] in
             let knownPanes = previous.filter { $0.kind == .settingsPane }
             let panes = knownPanes.isEmpty ? Catalog.settingsPanes() : knownPanes
             let raw = Catalog.scan(reusing: previous) + panes
-            let index: SearchIndex?
-            if raw != previous {
-                try? cache.save(raw)
-                index = Self.index(raw)
-            } else {
-                index = nil
-            }
+            let extras = Catalog.places() + SystemCommands.available.map(\.launchable)
+            if raw != previous { try? cache.save(raw) }
+            let index = raw != previous || extras != previousExtras ? Self.index(raw, extras: extras) : nil
             await MainActor.run {
                 if let index {
                     self.rawCatalog = raw
+                    self.extras = extras
                     self.launcher.store.index = index
                 }
                 self.scanning = false

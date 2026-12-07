@@ -1,10 +1,11 @@
 import AppKit
 import AshCore
 
-// `Ash --list` prints every app and settings pane Ash can open: kind, name, path.
+// `Ash --list` prints every app, settings pane and folder Ash can open: kind, name, path.
 if CommandLine.arguments.contains("--list") {
-    for item in Catalog.apps() + Catalog.settingsPanes() {
-        print("\(item.kind == .app ? "app" : "pane")\t\(item.name)\t\(item.id)")
+    for item in Catalog.apps() + Catalog.settingsPanes() + Catalog.places() {
+        let kind = switch item.kind { case .app: "app"; case .settingsPane: "pane"; case .folder: "folder"; case .command: "command" }
+        print("\(kind)\t\(item.name)\t\(item.id)")
     }
     exit(0)
 }

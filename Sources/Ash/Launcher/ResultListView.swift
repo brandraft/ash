@@ -11,11 +11,22 @@ final class ResultListView: FlippedView {
             guard selected != oldValue else { return }
             setNeedsDisplay(rowRect(oldValue))
             setNeedsDisplay(rowRect(selected))
+            if let elements = accessibilityRows {
+                for (i, element) in elements.enumerated() { element.setAccessibilitySelected(i == selected) }
+            }
         }
     }
+    /// Modifier keys held now. The selected row's label says what Return does with them.
+    var modifiers: NSEvent.ModifierFlags = [] {
+        didSet { if modifiers != oldValue { setNeedsDisplay(rowRect(selected)) } }
+    }
     var onHover: ((Int) -> Void)?
-    var onClick: ((Int) -> Void)?
+    var onClick: ((Int, NSEvent.ModifierFlags) -> Void)?
+    /// An assistive app pressed a row.
+    var onPress: ((Int) -> Void)?
     var onAppearanceChanged: (() -> Void)?
+    /// Built only when an assistive app asks, then kept until the rows change.
+    private var accessibilityRows: [NSAccessibilityElement]?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -43,6 +54,7 @@ final class ResultListView: FlippedView {
 
     private func reloadRows() {
         rows = items.map(renderer.prepare)
+        accessibilityRows = nil
         needsDisplay = true
     }
 
@@ -54,7 +66,9 @@ final class ResultListView: FlippedView {
         guard let context = NSGraphicsContext.current?.cgContext, let icons else { return }
         for (index, row) in rows.enumerated() {
             let frame = rowRect(index)
-            if needsToDraw(frame) { renderer.draw(row, in: frame, selected: index == selected, icons: icons, context: context) }
+            guard needsToDraw(frame) else { continue }
+            let label = index == selected ? ResultAction.label(for: items[index], flags: modifiers) : nil
+            renderer.draw(row, in: frame, selected: index == selected, label: label, icons: icons, context: context)
         }
     }
 
@@ -66,14 +80,64 @@ final class ResultListView: FlippedView {
     }
 
     override func mouseMoved(with event: NSEvent) { if let index = row(at: event) { onHover?(index) } }
-    override func mouseDown(with event: NSEvent) { if let index = row(at: event) { onClick?(index) } }
+    override func mouseDown(with event: NSEvent) { if let index = row(at: event) { onClick?(index, event.modifierFlags) } }
 
     static func spoken(_ item: ResultItem) -> String {
         switch item {
         case .calculation(let answer): "\(answer), calculation, Return copies"
-        case .open(let item): item.kind == .app ? "\(item.name), app" : "\(item.name), System Settings"
+        case .open(let item):
+            switch item.kind {
+            case .app: "\(item.name), app"
+            case .settingsPane: "\(item.name), System Settings"
+            case .folder: "\(item.name), folder"
+            case .command: "\(item.name), command"
+            }
         case .website(let url): "\(url.host() ?? url.absoluteString), website"
         case .webSearch(let query, let engine): "Search \(engine.name) for \(query)"
+        }
+    }
+
+    // MARK: Accessibility
+
+    // Rows are drawn, not views. Each one is an element of its own, so Voice
+    // Control can name and press it, and Switch Control can step through.
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .list }
+    override func accessibilityLabel() -> String? { "Results" }
+
+    override func accessibilityChildren() -> [Any]? {
+        if let accessibilityRows { return accessibilityRows }
+        let elements = items.enumerated().map { index, item in
+            let element = RowElement { [weak self] in self?.onPress?(index) }
+            element.setAccessibilityRole(.button)
+            element.setAccessibilityLabel(Self.spoken(item))
+            element.setAccessibilityFrameInParentSpace(rowRect(index))
+            element.setAccessibilityParent(self)
+            element.setAccessibilitySelected(index == selected)
+            return element as NSAccessibilityElement
+        }
+        accessibilityRows = elements
+        return elements
+    }
+
+    override func accessibilitySelectedChildren() -> [Any]? {
+        guard let rows = accessibilityChildren(), rows.indices.contains(selected) else { return [] }
+        return [rows[selected]]
+    }
+
+    private final class RowElement: NSAccessibilityElement {
+        private let press: @MainActor @Sendable () -> Void
+
+        init(press: @escaping @MainActor @Sendable () -> Void) {
+            self.press = press
+            super.init()
+        }
+
+        // Assistive apps call this on the main thread.
+        override func accessibilityPerformPress() -> Bool {
+            let press = press
+            MainActor.assumeIsolated { press() }
+            return true
         }
     }
 }

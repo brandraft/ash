@@ -50,7 +50,9 @@ import Testing
         let cache = CatalogCache(url: url, build: "A", language: "en")
         let app = Launchable(id: "editor", name: "Éditor", aliases: ["Edit"], searchTerms: ["plain text"],
                              kind: .app, url: URL(filePath: "/Editor.app"), modified: .now, bundleID: "org.editor", infoModified: .now)
-        try cache.save([app])
+        // Folders and commands are listed fresh at launch, never cached.
+        let folder = Launchable(id: "/Applications", name: "Applications", kind: .folder, url: URL(filePath: "/Applications"))
+        try cache.save([app, folder, SystemCommand.sleep.launchable])
         #expect(cache.load() == [app])
         #expect(CatalogCache(url: url, build: "B", language: "en").load() == nil)
         #expect(CatalogCache(url: url, build: "A", language: "fr").load() == nil)
