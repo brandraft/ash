@@ -46,6 +46,7 @@ final class LauncherPanel: NSPanel {
 
     var onCommandReturn: (() -> Void)?
     var onReturn: (() -> Void)?
+    var onReveal: (() -> Void)?
 
     private static func isReturn(_ event: NSEvent) -> Bool {
         event.keyCode == 36 || event.keyCode == 76 // Return, keypad Enter
@@ -56,10 +57,19 @@ final class LauncherPanel: NSPanel {
         event.modifierFlags.intersection([.command, .shift, .option, .control])
     }
 
-    /// ⌘↩ never reaches the text field as a newline, so catch it here.
+    /// ⌘↩ never reaches the text field as a newline, so catch it here,
+    /// with ⌘R: the letter as typed with ⌘, which layouts like Dvorak –
+    /// QWERTY ⌘ change, and the R key by position for layouts whose letter
+    /// there is not Latin.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if Self.isReturn(event), Self.modifiers(event) == .command {
+        guard Self.modifiers(event) == .command else { return super.performKeyEquivalent(with: event) }
+        if Self.isReturn(event) {
             onCommandReturn?()
+            return true
+        }
+        let letter = event.characters?.lowercased()
+        if letter == "r" || event.keyCode == 15 && letter?.first?.isASCII == false {
+            onReveal?()
             return true
         }
         return super.performKeyEquivalent(with: event)

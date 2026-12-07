@@ -7,7 +7,12 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     let store = LauncherStore()
     private let searchBar = SearchBarView()
     var field: SearchField { searchBar.field }
-    private let glass = NSGlassEffectView()
+    /// The field, the separator and the rows.
+    private let content = FlippedView(frame: NSRect(x: 0, y: 0, width: Metrics.width, height: Metrics.fieldHeight))
+    /// Glass, or a solid fill, holding the content. Only its height changes
+    /// as results come and go.
+    private var background = NSView()
+    private(set) var look = LauncherLook()
     private let separator = NSBox()
     private let list = ResultListView(frame: NSRect(x: Metrics.listPadding, y: Metrics.fieldHeight + 1 + Metrics.listPadding,
                                                     width: Metrics.width - Metrics.listPadding * 2, height: CGFloat(Results.maxRows) * Metrics.rowHeight))
@@ -19,12 +24,14 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     #if ASH_DEV
     var onAnnouncement: (() -> Void)?
     var onOpen: ((ResultItem) -> Void)?
+    var onReveal: ((URL) -> Void)?
+    var backgroundView: NSView { background }
     var resultList: ResultListView { list }
     #endif
 
     override init() {
         super.init()
-        let content = FlippedView(frame: NSRect(x: 0, y: 0, width: Metrics.width, height: Metrics.fieldHeight))
+        content.autoresizingMask = [.width, .height]
         field.delegate = self
         separator.boxType = .separator
         separator.frame = NSRect(x: 0, y: Metrics.fieldHeight, width: Metrics.width, height: 1)
@@ -34,21 +41,18 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         list.onClick = { [weak self] in self?.select($0); self?.perform() }
         list.onPress = { [weak self] in self?.select($0); self?.perform() }
         content.addSubview(list)
-        glass.cornerRadius = Metrics.cornerRadius
-        // A light wash of the window color keeps text legible over busy wallpapers.
-        glass.tintColor = NSColor.windowBackgroundColor.withAlphaComponent(0.35)
-        glass.contentView = content
         // The window is always tall enough for every row and transparent
-        // below the glass. Only the glass changes height as results come and
-        // go: resizing a window is a window server round trip per keystroke.
+        // below the background. Only the background changes height as
+        // results come and go: resizing a window is a window server round
+        // trip per keystroke.
         let size = NSSize(width: Metrics.width, height: Metrics.height(rows: Results.maxRows))
         panel.setContentSize(size)
-        let root = FlippedView(frame: NSRect(origin: .zero, size: size))
-        root.addSubview(glass)
-        panel.contentView = root
+        panel.contentView = FlippedView(frame: NSRect(origin: .zero, size: size))
+        apply(.saved())
         panel.delegate = self
         panel.onCommandReturn = { [weak self] in self?.searchWeb() }
         panel.onReturn = { [weak self] in self?.perform() }
+        panel.onReveal = { [weak self] in self?.revealInFinder() }
         store.onIndexChanged = { [weak self] in self?.catalogChanged() }
         store.onResultsChanged = { [weak self] in
             self?.layoutRows()
@@ -95,6 +99,41 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         refresh()
         panel.orderOut(nil)
         panel.alphaValue = 1
+    }
+
+    // MARK: Look
+
+    /// The appearance applies at once. A new style swaps the view behind the
+    /// content and is put on screen invisibly, so the next open costs the same.
+    func apply(_ look: LauncherLook) {
+        panel.appearance = look.theme.appearance
+        let isNew = background.superview == nil
+        guard isNew || look.style != self.look.style else {
+            self.look = look
+            return
+        }
+        self.look = look
+        let frame = isNew ? NSRect(x: 0, y: 0, width: Metrics.width, height: Metrics.height(rows: store.results.count)) : background.frame
+        background.removeFromSuperview()
+        switch look.style {
+        case .glass:
+            let glass = NSGlassEffectView(frame: frame)
+            glass.cornerRadius = Metrics.cornerRadius
+            // A light wash of the window color keeps text legible over busy wallpapers.
+            glass.tintColor = NSColor.windowBackgroundColor.withAlphaComponent(0.35)
+            glass.contentView = content
+            background = glass
+        case .solid:
+            let solid = SolidBackgroundView(frame: frame)
+            // The glass lays its content out with constraints; here it follows the frame.
+            content.translatesAutoresizingMaskIntoConstraints = true
+            content.frame = solid.bounds
+            solid.addSubview(content)
+            background = solid
+        }
+        panel.contentView?.addSubview(background)
+        shadowDirty = true
+        if !isNew { prewarm() }
     }
 
     // MARK: Showing
@@ -203,6 +242,38 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         open(store.results[store.selected])
     }
 
+    /// ⌘R, as in Spotlight and Finder: the selected app or folder, selected
+    /// in a Finder window. Any other row beeps and Ash stays open.
+    func revealInFinder() {
+        guard store.results.indices.contains(store.selected), let url = Self.fileURL(store.results[store.selected]) else {
+            return NSSound.beep()
+        }
+        store.recordUsage(for: store.results[store.selected])
+        hide()
+        #if ASH_DEV
+        if let onReveal {
+            onReveal(url)
+            return
+        }
+        #endif
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    /// The file behind a row: the bundle of an app, or the folder itself.
+    /// Apps are kept by their real path, so one linked into Applications,
+    /// like Safari, is shown by its link there.
+    static func fileURL(_ item: ResultItem) -> URL? {
+        guard case .open(let launchable) = item else { return nil }
+        switch launchable.kind {
+        case .app:
+            let link = "/Applications/" + launchable.url.lastPathComponent
+            let resolved = { (path: String) in (path as NSString).resolvingSymlinksInPath }
+            return resolved(link) == resolved(launchable.url.path) ? URL(filePath: link) : launchable.url
+        case .folder: return launchable.url
+        case .settingsPane, .command: return nil
+        }
+    }
+
     private func open(_ item: ResultItem) {
         store.recordUsage(for: item)
         hide()
@@ -240,8 +311,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         list.show(store.results, selected: store.selected, icons: icons)
         separator.isHidden = store.results.isEmpty
         let height = Metrics.height(rows: store.results.count)
-        if glass.frame.height != height {
-            glass.frame = NSRect(x: 0, y: 0, width: Metrics.width, height: height)
+        if background.frame.height != height {
+            background.frame = NSRect(x: 0, y: 0, width: Metrics.width, height: height)
             if panel.isVisible && panel.alphaValue > 0 {
                 shadowDirty = false
                 panel.invalidateShadow()

@@ -56,13 +56,13 @@ let timingAsserted = ProcessInfo.processInfo.environment["CI"] == nil
     """
 
     @Test func evaluatesThroughAshCore() throws {
-        let calc = try #require(Calculator(ratesXML: Self.rates))
+        let calc = try #require(Calculator(ratesXML: Self.rates, locale: Locale(identifier: "en_US")))
         #expect(calc.evaluate("2+2") == "4")
         #expect(calc.evaluate("5 km in miles") == "3.10686 mi")
-        #expect(calc.evaluate("11 usd to eur") == "10.00 €")
+        #expect(calc.evaluate("11 usd to eur") == "€10.00")
         #expect(calc.evaluate("safari") == nil)
         #expect(calc.evaluate("2 +") == nil)
-        #expect(calc.evaluate("$11 to eur") == "10.00 €")
+        #expect(calc.evaluate("$11 to eur") == "€10.00")
         #expect(calc.evaluate("100 + 20%") == "120")
         // Rounding noise becomes 0, a tiny true value does not.
         #expect(calc.evaluate("sin(pi)") == "0")

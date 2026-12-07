@@ -25,7 +25,9 @@ enum NumberFormat {
         return (negative ? "-" : "") + prefix + String(magnitude, radix: radix)
     }
 
-    static func render(_ value: Magnitude, unit: UnitValue?) throws -> String {
+    /// Money as the locale writes it, like $1,100.55 or 1.100,55 $; any
+    /// other number in one fixed style.
+    static func render(_ value: Magnitude, unit: UnitValue?, locale: Locale) throws -> String {
         let x = value.double
         guard x.isFinite else { throw CalcError.invalid }
         var number: String
@@ -36,6 +38,9 @@ enum NumberFormat {
             else { throw CalcError.invalid }
             var input = exact, rounded = Decimal()
             NSDecimalRound(&rounded, &input, places, .plain)
+            if let code = unit?.currencyCode {
+                return rounded.formatted(.currency(code: code).locale(locale).precision(.fractionLength(places)))
+            }
             number = NSDecimalNumber(decimal: rounded).stringValue
             if places > 0 {
                 if !number.contains(".") { number += "." }

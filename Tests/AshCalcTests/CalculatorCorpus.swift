@@ -4,14 +4,15 @@ import Testing
 
 private let rates = """
 <Cube time="2026-11-06"><Cube currency="USD" rate="1.10"/><Cube currency="GBP" rate="0.85"/>
-<Cube currency="JPY" rate="160.0"/></Cube>
+<Cube currency="JPY" rate="160.0"/><Cube currency="CAD" rate="1.50"/></Cube>
 """
+private let us = Locale(identifier: "en_US")
 
 @Suite struct CalculatorCorpus {
     @Test(arguments: [
-        ("100 usd in eur", "90.91 €"),
+        ("100 usd in eur", "€90.91"),
         ("1 mile in km", "1.60934 km"),
-        ("1234567.891 usd to usd", "1,234,567.89 $"),
+        ("1234567.891 usd to usd", "$1,234,567.89"),
         ("32f to c", "0 °C"),
         ("212 f to c", "100 °C"),
         ("1 l to ml", "1000 mL"),
@@ -20,7 +21,7 @@ private let rates = """
         ("1 gb in mb", "1000 MB"),
         ("100 mbps to MB/s", "12.5 MB/s"),
         ("10 KG to lbs", "22.0462 lb"),
-        ("$110 to eur", "100.00 €"),
+        ("$110 to eur", "€100.00"),
         ("1 year in seconds", "31,556,925 s"),
         ("1 mile in mm", "1,609,344 mm"),
         ("3 m^2 to cm^2", "30,000 cm^2"),
@@ -86,9 +87,9 @@ private let rates = """
         ("0,500 * 2", "1"),
         ("5000-10-20", "4970"),
         ("1e12/7", "142,857,142,857"),
-        ("123456789.12 usd to eur", "112,233,444.65 €"),
+        ("123456789.12 usd to eur", "€112,233,444.65"),
         ("0.1 + 0.2", "0.3"),
-        ("10 usd to aed", "36.73 AED"),
+        ("10 usd to aed", "AED\u{A0}36.73"),
         ("20% of 50", "10"),
         ("1,000 * 3", "3000"),
         ("2 x 3", "6"),
@@ -97,8 +98,8 @@ private let rates = """
         ("1/3", "0.3333333333"),
         ("5 km in miles", "3.10686 mi"),
         ("100 c to f", "212 °F"),
-        ("1000000 jpy to eur", "6,250.00 €"),
-        ("1 eur to jpy", "160 ¥"),
+        ("1000000 jpy to eur", "€6,250.00"),
+        ("1 eur to jpy", "¥160"),
         ("8*9", "72"),
         ("8 * 9", "72"),
         ("8 *9", "72"),
@@ -148,8 +149,8 @@ private let rates = """
         ("2 + 2", "4"),
         ("7/2", "3.5"),
         ("5 km to m", "5000 m"),
-        ("110 USD to EUR", "100.00 €"),
-        ("100 eur -> usd", "110.00 $"),
+        ("110 USD to EUR", "€100.00"),
+        ("100 eur -> usd", "$110.00"),
         ("3*10%4", "2"),
         ("2^10 % 3", "1"),
         ("-10 % 3", "-1"),
@@ -158,10 +159,10 @@ private let rates = """
         ("10 % 3!", "4"),
         ("(1,000+2,000)*3", "9000"),
         ("12,5 * 2", "25"),
-        ("1.000,50 € to usd", "1,100.55 $"),
+        ("1.000,50 € to usd", "$1,100.55"),
         ("5'11\" in cm", "180.34 cm"),
         ("6ft 2in to cm", "187.96 cm"),
-        ("50k usd to eur", "45,454.55 €"),
+        ("50k usd to eur", "€45,454.55"),
         ("2.5M / 12", "208,333.3333"),
         ("255 to hex", "0xff"),
         ("0xff to dec", "255"),
@@ -189,9 +190,9 @@ private let rates = """
         ("1 Wb / 1 m2 to T", "1 T"),
         ("1 lm / 1 m2 to lx", "1 lx"),
         ("1 min to ms", "60,000 ms"),
-        ("1.005 usd to usd", "1.01 $"),
-        ("1 usd to bhd", "0.376 BHD"),
-        ("1 usd to omr", "0.385 OMR"),
+        ("1.005 usd to usd", "$1.01"),
+        ("1 usd to bhd", "BHD\u{A0}0.376"),
+        ("1 usd to omr", "OMR\u{A0}0.385"),
         ("3! + 0!", "7"),
         ("cbrt(27) + sqr(4)", "19"),
         ("abs(-3) + trunc(2.9)", "5"),
@@ -212,7 +213,41 @@ private let rates = """
         ("-255 to hex", "-0xff"),
     ])
     func result(input: String, expected: String) {
-        #expect(Calculator(ratesXML: rates)?.evaluate(input) == expected)
+        #expect(Calculator(ratesXML: rates, locale: us)?.evaluate(input) == expected)
+    }
+
+    /// Money as the region writes it. An amount alone is converted to the
+    /// region's currency, and $ or a dollar is the region's own where it
+    /// writes its money with $.
+    @Test(arguments: [
+        ("€50", "en_US", "$55.00"),
+        ("50 €", "en_US", "$55.00"),
+        ("£85", "en_US", "$110.00"),
+        ("100 yen", "en_US", "$0.69"),
+        ("100 dollars to euros", "en_US", "€90.91"),
+        ("1 euro to dollars", "en_US", "$1.10"),
+        ("-5 usd to eur", "en_US", "-€4.55"),
+        ("$100 + $20", "en_US", "$120.00"),
+        ("20 pounds to kg", "en_US", "9.07185 kg"),
+        ("100 usd to eur", "de_DE", "90,91\u{A0}€"),
+        ("$100", "de_DE", "90,91\u{A0}€"),
+        ("1234567.891 usd to usd", "de_DE", "1.234.567,89\u{A0}$"),
+        ("100 usd", "en_GB", "£77.27"),
+        ("1 euro to dollars", "en_GB", "US$1.10"),
+        ("$100", "ja_JP", "¥14,545"),
+        ("$150 to eur", "en_CA", "€100.00"),
+        ("150 dollars to eur", "en_CA", "€100.00"),
+        ("100 usd", "en_CA", "$136.36"),
+        ("1 eur to usd", "en_CA", "US$1.10"),
+    ])
+    func money(input: String, locale: String, expected: String) {
+        #expect(Calculator(ratesXML: rates, locale: Locale(identifier: locale))?.evaluate(input) == expected)
+    }
+
+    /// Already in the region's currency, or a region with no rate: nothing to convert.
+    @Test(arguments: [("$100", "en_US"), ("100 usd", "en_US"), ("€50", "de_DE"), ("100 yen", "ja_JP"), ("$100", "en_CA"), ("100 usd", "ar_EG")])
+    func amountAlone(input: String, locale: String) {
+        #expect(Calculator(ratesXML: rates, locale: Locale(identifier: locale))?.evaluate(input) == nil)
     }
 
     @Test(arguments: [

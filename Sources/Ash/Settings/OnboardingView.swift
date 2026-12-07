@@ -157,15 +157,11 @@ private struct TypePage: View {
             FeatureRow(symbol: "equal", title: "Math and conversions", examples: ["20% of 50", "5 km to mi", "100 usd to eur"])
             FeatureRow(symbol: "globe", title: "Websites and searches", examples: ["github.com", "gh ash", "yt lofi", "w lisbon"])
             FeatureRow(symbol: "command", title: "Commands", examples: ["lock", "sleep", "dark mode"])
-            HStack(spacing: 6) {
-                KeyCaps("⌘↩")
-                Text("searches the web for what you typed.")
+            HStack(spacing: 28) {
+                KeyHint(keys: "⌘↩", text: "searches the web", spoken: "Command-Return searches the web for what you typed.")
+                KeyHint(keys: "⌘R", text: "shows it in Finder", spoken: "Command-R shows an app or folder in Finder.")
             }
-            .font(.callout)
-            .foregroundStyle(.secondary)
             .padding(.top, 6)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Command-Return searches the web for what you typed.")
         }
     }
 }
@@ -220,6 +216,23 @@ private struct FeatureRow: View {
     }
 }
 
+private struct KeyHint: View {
+    let keys: String
+    let text: String
+    let spoken: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            KeyCaps(keys)
+            Text(text)
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+    }
+}
+
 /// "⌥Space" as two keys, "⌘↩" as two.
 struct KeyCaps: View {
     let keys: [String]
@@ -254,14 +267,17 @@ struct ShortcutPicker: View {
     let settings: SettingsModel
     var alignment = HorizontalAlignment.center
     var explainsSpotlight = true
+    /// Settings draws the label in its own column.
+    var showsLabel = true
 
     var body: some View {
         VStack(alignment: alignment, spacing: 6) {
-            Picker("Open Ash with", selection: Binding(get: { settings.active }, set: { if let key = $0 { settings.select(key) } })) {
+            let picker = Picker("Open Ash with", selection: Binding(get: { settings.active }, set: { if let key = $0 { settings.select(key) } })) {
                 if settings.active == nil { Text("Choose a shortcut").tag(nil as HotKey?) }
                 ForEach(HotKey.all) { key in Text(key.title).tag(Optional(key)) }
             }
             .fixedSize()
+            if showsLabel { picker } else { picker.labelsHidden() }
             if !settings.shortcutNote.isEmpty {
                 Text(settings.shortcutNote).font(.callout).foregroundStyle(.secondary)
             }
