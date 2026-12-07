@@ -15,16 +15,17 @@ struct OnboardingView: View {
     let finish: () -> Void
     @State private var page: Page
     @State private var forward = true
-    /// The shortcut the Spotlight page was shown for. The page stays after
-    /// Spotlight lets go, so Back and the dots don't shift under the person.
-    @State private var guided: HotKey?
+    /// Whether the Spotlight page was shown for the current shortcut. The
+    /// page stays after Spotlight lets go, so Back and the dots don't shift
+    /// under the person.
+    @State private var guided: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(settings: SettingsModel, page: Page = .welcome, finish: @escaping () -> Void) {
         self.settings = settings
         self.finish = finish
         _page = State(initialValue: page)
-        _guided = State(initialValue: page == .spotlight ? settings.active : nil)
+        _guided = State(initialValue: page == .spotlight)
     }
 
     var body: some View {
@@ -45,6 +46,7 @@ struct OnboardingView: View {
             footer
         }
         .frame(width: 560, height: 470)
+        .onChange(of: settings.active) { guided = false }
     }
 
     /// The new page slides in from the side it comes from. The old page only
@@ -55,12 +57,12 @@ struct OnboardingView: View {
         return .asymmetric(insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity), removal: .opacity)
     }
 
-    private var pages: [Page] { Self.pages(spotlight: settings.spotlight || (guided != nil && guided == settings.active)) }
+    private var pages: [Page] { Self.pages(spotlight: settings.spotlight || guided) }
     private var index: Int { pages.firstIndex(of: page) ?? 0 }
 
     private func go(_ next: Page) {
         forward = (pages.firstIndex(of: next) ?? 0) > index
-        if next == .spotlight { guided = settings.active }
+        if next == .spotlight { guided = true }
         withAnimation(reduceMotion ? .default : .smooth(duration: 0.35)) { page = next }
     }
 

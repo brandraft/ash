@@ -295,7 +295,7 @@ enum Automation {
             try? await Task.sleep(for: .milliseconds(300))
             check("a reopen right after Open Ash shows Settings, not the first run",
                   app.settings.window.isVisible && !app.onboarding.window.isVisible && app.onboarding.window.contentViewController == nil)
-            app.settings.window.orderOut(nil)
+            app.settings.window.close()
             launcher.hide()
 
             /// In front of every app's windows, not just Ash's.
@@ -323,11 +323,13 @@ enum Automation {
             _ = app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
             try? await Task.sleep(for: .milliseconds(300))
             check("reopening afterwards shows Settings", app.settings.window.isVisible)
-            app.settings.window.orderOut(nil)
+            app.settings.window.close()
 
             // ⌘, in the launcher opens Settings in front, ready for keys. The
-            // launcher never makes Ash active, and over SSH macOS won't either,
-            // which is the case that left Settings behind the front app.
+            // launcher never makes Ash active, the case that left Settings
+            // behind the front app.
+            NSApp.deactivate()
+            try? await Task.sleep(for: .milliseconds(300))
             launcher.show()
             await type("s")
             await press(",", 43, .command)
@@ -335,10 +337,15 @@ enum Automation {
             check("⌘, in the launcher opens Settings", app.settings.window.isVisible && !launcher.isShown)
             check("Settings opens in front of other apps", inFront(app.settings.window))
             check("Settings takes keys", app.settings.window.isKeyWindow)
-            app.settings.window.orderOut(nil)
+            app.settings.window.close()
             // During the first run, ⌘, brings that window forward the same way.
+            // Without keys at the start, so closing the launcher can't hand
+            // them back and only opening it can make it key.
             app.onboarding.show()
+            try? await Task.sleep(for: .milliseconds(300))
+            app.onboarding.window.orderOut(nil)
             app.onboarding.window.orderBack(nil)
+            check("setup: the first run is open, without keys", app.onboarding.window.isVisible && !app.onboarding.window.isKeyWindow)
             launcher.show()
             await press(",", 43, .command)
             try? await Task.sleep(for: .milliseconds(400))
@@ -382,8 +389,9 @@ enum Automation {
             await press("\u{1b}", 53)
             try? await Task.sleep(for: .milliseconds(300))
             check("Esc in the launcher gives keys back to Settings", app.settings.window.isKeyWindow)
-            NSApp.deactivate()
-            try? await Task.sleep(for: .milliseconds(300))
+            app.settings.window.orderOut(nil)
+            app.settings.window.orderBack(nil)
+            check("setup: Settings is open behind, without keys", app.settings.window.isVisible && !app.settings.window.isKeyWindow)
             launcher.show()
             await press("\u{1b}", 53)
             try? await Task.sleep(for: .milliseconds(300))
@@ -415,7 +423,8 @@ enum Automation {
             model.systemPrefs = held
             app.settings.show()
             try? await Task.sleep(for: .milliseconds(400))
-            app.settings.window.close()
+            await send("\u{1b}", 53, to: app.settings.window)
+            check("Esc closes Settings with the steps showing", !app.settings.window.isVisible)
             model.systemPrefs = free
             try? await Task.sleep(for: .milliseconds(1500))
             check("closed Settings stops checking Spotlight", model.spotlight)
@@ -425,7 +434,8 @@ enum Automation {
             model.systemPrefs = free
             try? await Task.sleep(for: .milliseconds(1500))
             check("the first run sees Spotlight let go within a second", !model.spotlight)
-            app.onboarding.window.close()
+            await send("\u{1b}", 53, to: app.onboarding.window)
+            check("Esc closes the first run", !app.onboarding.window.isVisible && !app.onboarding.isOpen)
             model.systemPrefs = HotKey.systemPrefs
             app.settings.select(originalKey)
 

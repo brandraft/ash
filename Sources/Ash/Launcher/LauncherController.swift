@@ -135,10 +135,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     func hide() {
         // Keys go back where they were. Left alone, macOS hands them to an
         // Ash panel that is open but behind the app the person was in, even
-        // with Ash inactive. Restored rather than cleared: ordering out
-        // resigns key, which calls hide() again before macOS picks a window.
+        // with Ash inactive, or when the person clicked away to another app.
+        // Restored rather than cleared: ordering out resigns key, which calls
+        // hide() again before macOS picks a window.
         let held = AshPanel.keyHeld
-        AshPanel.keyHeld = held || !keysWereInAsh
+        AshPanel.keyHeld = held || !keysWereInAsh || !panel.isKeyWindow
         panel.orderOut(nil)
         AshPanel.keyHeld = held
         field.stringValue = ""

@@ -35,12 +35,7 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
     private func finish() {
         isOpen = false
         window.orderOut(nil)
-        // Called from a SwiftUI button: let its action finish before the views
-        // go, unless the window was shown again in between.
-        DispatchQueue.main.async { [weak self] in
-            guard let self, !self.isOpen else { return }
-            self.window.contentViewController = nil
-        }
+        releaseViews()
         onOpen()
     }
 
@@ -49,6 +44,15 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
     /// Closed for good after the first run: let the SwiftUI views go.
     func windowWillClose(_ notification: Notification) {
         isOpen = false
-        window.contentViewController = nil
+        releaseViews()
+    }
+
+    /// A turn later: "Open Ash" and Esc both close the window from inside
+    /// the views, which must finish first. Kept if shown again meanwhile.
+    private func releaseViews() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.isOpen else { return }
+            self.window.contentViewController = nil
+        }
     }
 }

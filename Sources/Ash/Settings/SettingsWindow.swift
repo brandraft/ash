@@ -35,7 +35,14 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     func windowDidBecomeKey(_ notification: Notification) { model.refresh() }
 
-    func windowWillClose(_ notification: Notification) { window.contentViewController = nil }
+    /// A turn later, as Esc closes the panel from inside the views. Kept if
+    /// shown again meanwhile.
+    func windowWillClose(_ notification: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.window.isVisible else { return }
+            self.window.contentViewController = nil
+        }
+    }
 }
 
 /// Settings and the first run. Ash is never the active app while its launcher
