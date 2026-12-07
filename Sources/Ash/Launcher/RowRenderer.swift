@@ -55,7 +55,7 @@ final class RowRenderer {
         symbols.removeAll()
     }
 
-    func accessory(_ text: String) -> TextLine {
+    private func accessory(_ text: String) -> TextLine {
         if let line = accessories[text] { return line }
         let line = TextLine(text, font: .systemFont(ofSize: 12))
         accessories[text] = line
@@ -99,7 +99,7 @@ final class RowRenderer {
         return (pixels, image.size)
     }
 
-    func draw(_ row: Row, in rect: CGRect, selected: Bool, label override: String? = nil, icons: IconAtlas, context: CGContext) {
+    func draw(_ row: Row, in rect: CGRect, selected: Bool, icons: IconAtlas, context: CGContext) {
         context.saveGState()
         defer { context.restoreGState() }
         context.translateBy(x: rect.minX, y: rect.maxY)
@@ -117,7 +117,7 @@ final class RowRenderer {
         } else if let name = row.symbol, let (image, size) = symbol(name) {
             context.draw(image, in: CGRect(x: 28 - size.width / 2, y: frame.midY - size.height / 2, width: size.width, height: size.height))
         }
-        let label = selected ? override.map(accessory) ?? row.action : row.kind
+        let label = selected ? row.action : row.kind
         let x = frame.width - 14 - label.width
         context.setFillColor(NSColor.secondaryLabelColor.cgColor)
         label.draw(at: x, width: label.width, token: ellipsis, in: context)
@@ -131,10 +131,6 @@ extension SystemCommand {
         switch self {
         case .lockScreen: "lock"
         case .sleep: "moon"
-        case .restart: "arrow.clockwise"
-        case .shutDown: "power"
-        case .logOut: "rectangle.portrait.and.arrow.right"
-        case .emptyTrash: "trash"
         case .toggleDarkMode: "circle.lefthalf.filled"
         }
     }

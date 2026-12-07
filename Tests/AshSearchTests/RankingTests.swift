@@ -74,9 +74,8 @@ let expectations: [(String, String)] = [
     ("applications", "Applications"), ("downloads", "Downloads"), ("dow", "Downloads"), ("docu", "Documents"),
     ("utilities", "Utilities"), ("icloud", "iCloud Drive"), ("pictures", "Pictures"), ("desktop", "Desktop"),
     // Commands, by name or the word people use
-    ("lock", "Lock Screen"), ("lock screen", "Lock Screen"), ("sleep", "Sleep"), ("restart", "Restart"),
-    ("reboot", "Restart"), ("shut down", "Shut Down"), ("shutdown", "Shut Down"), ("log out", "Log Out"),
-    ("empty trash", "Empty Trash"), ("dark mode", "Toggle Dark Mode"), ("light mode", "Toggle Dark Mode"),
+    ("lock", "Lock Screen"), ("lock screen", "Lock Screen"), ("sleep", "Sleep"),
+    ("dark mode", "Toggle Dark Mode"), ("light mode", "Toggle Dark Mode"),
 ]
 
 @Suite struct RankingTests {

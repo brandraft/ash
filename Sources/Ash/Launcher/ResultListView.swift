@@ -17,12 +17,8 @@ final class ResultListView: FlippedView {
             }
         }
     }
-    /// Modifier keys held now. The selected row's label says what Return does with them.
-    var modifiers: NSEvent.ModifierFlags = [] {
-        didSet { if modifiers != oldValue { setNeedsDisplay(rowRect(selected)) } }
-    }
     var onHover: ((Int) -> Void)?
-    var onClick: ((Int, NSEvent.ModifierFlags) -> Void)?
+    var onClick: ((Int) -> Void)?
     /// An assistive app pressed a row.
     var onPress: ((Int) -> Void)?
     var onAppearanceChanged: (() -> Void)?
@@ -68,9 +64,7 @@ final class ResultListView: FlippedView {
         guard let context = NSGraphicsContext.current?.cgContext, let icons else { return }
         for (index, row) in rows.enumerated() {
             let frame = rowRect(index)
-            guard needsToDraw(frame) else { continue }
-            let label = index == selected ? ResultAction.label(for: items[index], flags: modifiers) : nil
-            renderer.draw(row, in: frame, selected: index == selected, label: label, icons: icons, context: context)
+            if needsToDraw(frame) { renderer.draw(row, in: frame, selected: index == selected, icons: icons, context: context) }
         }
     }
 
@@ -85,7 +79,7 @@ final class ResultListView: FlippedView {
     /// ⌃-click is the Mac's secondary click. Rows have no menu, so it does nothing.
     override func mouseDown(with event: NSEvent) {
         guard !event.modifierFlags.contains(.control), let index = row(at: event) else { return }
-        onClick?(index, event.modifierFlags)
+        onClick?(index)
     }
 
     static func spoken(_ item: ResultItem) -> String {

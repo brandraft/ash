@@ -19,8 +19,6 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     #if ASH_DEV
     var onAnnouncement: (() -> Void)?
     var onOpen: ((ResultItem) -> Void)?
-    /// Show in Finder, Copy Path, Quit and Force Quit, after the panel hides.
-    var onAction: ((ResultAction, ResultItem) -> Void)?
     var resultList: ResultListView { list }
     #endif
 
@@ -33,13 +31,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         content.addSubview(searchBar)
         content.addSubview(separator)
         list.onHover = { [weak self] in self?.select($0) }
-        // A click maps like Return: ⇧ alone opens as ⇧↩ does, and anything
-        // without an action beeps rather than open (and maybe run) the row.
-        list.onClick = { [weak self] index, flags in
-            self?.select(index)
-            let held = flags.intersection([.command, .option, .control, .shift])
-            if let action = ResultAction(returnWith: held == .shift ? [] : held) { self?.perform(action) } else { NSSound.beep() }
-        }
+        list.onClick = { [weak self] in self?.select($0); self?.perform() }
         list.onPress = { [weak self] in self?.select($0); self?.perform() }
         content.addSubview(list)
         glass.cornerRadius = Metrics.cornerRadius
@@ -56,9 +48,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         panel.contentView = root
         panel.delegate = self
         panel.onCommandReturn = { [weak self] in self?.searchWeb() }
-        panel.onReturn = { [weak self] in self?.perform($0) }
-        panel.onCopyPath = { [weak self] in self?.copyPath() }
-        panel.onModifiersChanged = { [weak self] in self?.list.modifiers = $0 }
+        panel.onReturn = { [weak self] in self?.perform() }
         store.onIndexChanged = { [weak self] in self?.catalogChanged() }
         store.onResultsChanged = { [weak self] in
             self?.layoutRows()
@@ -124,8 +114,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             let origin = NSPoint(x: visible.midX - Metrics.width / 2, y: top - height)
             if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
         }
-        // An alert hides Ash afterwards to hand focus back; a hidden app's
-        // windows stay off screen until it unhides.
+        // If something hid Ash, its windows stay off screen until it unhides.
         if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         panel.makeKeyAndOrderFront(nil)
         if shadowDirty {
@@ -141,7 +130,6 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
     func hide() {
         panel.orderOut(nil)
-        list.modifiers = []
         field.stringValue = ""
         store.reset()
         layoutRows()
@@ -198,54 +186,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
     // MARK: Acting
 
-    func perform(_ action: ResultAction = .open) {
+    func perform() {
         guard store.results.indices.contains(store.selected) else { return }
-        let item = store.results[store.selected]
-        switch action {
-        case .open:
-            open(item)
-        // An action a row does not have beeps: it never falls back to opening,
-        // which would run a command.
-        case .reveal:
-            guard let url = ResultAction.fileURL(item) else { return NSSound.beep() }
-            store.recordUsage(for: item)
-            hide()
-            if handledInDevelopment(action, item) { return }
-            NSWorkspace.shared.activateFileViewerSelecting([url])
-        case .quit, .forceQuit:
-            guard case .open(let launchable) = item, launchable.kind == .app else { return NSSound.beep() }
-            let running = ResultAction.running(item)
-            guard !running.isEmpty else { return NSSound.beep() }
-            hide()
-            if handledInDevelopment(action, item) { return }
-            for app in running { _ = action == .quit ? app.terminate() : app.forceTerminate() }
-        case .copyPath:
-            copyPath()
-        }
-    }
-
-    /// ⌥⌘C, as in Finder: the path of an app or folder, or a website's address.
-    func copyPath() {
-        guard store.results.indices.contains(store.selected) else { return NSSound.beep() }
-        let item = store.results[store.selected]
-        let text: String
-        if let url = ResultAction.fileURL(item) { text = url.path }
-        else if case .website(let url) = item { text = url.absoluteString }
-        else { return NSSound.beep() }
-        hide()
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        _ = handledInDevelopment(.copyPath, item)
-    }
-
-    private func handledInDevelopment(_ action: ResultAction, _ item: ResultItem) -> Bool {
-        #if ASH_DEV
-        if let onAction {
-            onAction(action, item)
-            return true
-        }
-        #endif
-        return false
+        open(store.results[store.selected])
     }
 
     private func open(_ item: ResultItem) {
