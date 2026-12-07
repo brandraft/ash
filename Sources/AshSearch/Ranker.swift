@@ -75,8 +75,9 @@ public enum Ranker {
                 guard let match = best else { continue }
                 let app = index.items[item]
                 // A command acts at once, so it needs a deliberate query: at
-                // least two letters that start its words, never a loose match.
-                if app.isCommand && (query.compact.count < 2 || match.tier < .wordChunks) { continue }
+                // least three letters that start its words, never a loose
+                // match. Learned picks cannot lower that: `sl` is never Sleep.
+                if app.isCommand && (query.compact.count < 3 || match.tier < .wordChunks) { continue }
                 var tier = effectiveTier(match, penalty)
                 strong = strong || tier >= Double(Match.Tier.prefix.rawValue)
                 let picked = usage.preference(app.id, key: key, decay: decay)

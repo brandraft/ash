@@ -28,6 +28,11 @@ import Testing
         #expect(attributes.fileSize == 2 * 16_384)
         await warm(atlas, items: [settings, pane], appearance: appearance)
         #expect(try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate == attributes.contentModificationDate)
+        // Fewer items reuse the file: the launch index has no folders yet,
+        // and the scan that follows adds them back.
+        await warm(atlas, items: [settings], appearance: appearance)
+        #expect(atlas.icon(for: settings) != nil)
+        #expect(try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate == attributes.contentModificationDate)
         let other = Launchable(id: "/System/Applications/Music.app", name: "Music", kind: .app, url: URL(filePath: "/System/Applications/Music.app"))
         await warm(atlas, items: [other], appearance: appearance)
         #expect(atlas.icon(for: settings) == nil)

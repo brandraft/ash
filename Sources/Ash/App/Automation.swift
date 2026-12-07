@@ -206,6 +206,11 @@ enum Automation {
             acted = nil
             await press("c", 8, [.command, .option])
             check("⌥⌘C copies the path", board.string(forType: .string) == "/Applications" && acted?.action == .copyPath && !launcher.isShown)
+            launcher.show()
+            await type("applications")
+            board.clearContents()
+            await press("C", 8, [.command, .option, .capsLock])
+            check("⌥⌘C works with Caps Lock on", board.string(forType: .string) == "/Applications")
 
             launcher.show()
             await type("finder")
@@ -235,6 +240,21 @@ enum Automation {
             }
             await type("lock")
             check("lock offers Lock Screen", topItem()?.kind == .command(.lockScreen))
+            // A command has no ⌥, ⌃ or ⌃⌥ action, and must not run instead.
+            for held: NSEvent.ModifierFlags in [.option, .control, [.control, .option]] {
+                opened = nil
+                acted = nil
+                await press("\r", 36, held)
+                check("a modified Return on a command does nothing", opened == nil && acted == nil && launcher.isShown)
+            }
+            // ⌃-click is the Mac's secondary click, not Quit.
+            let rowCenter = launcher.resultList.convert(NSPoint(x: 40, y: Metrics.rowHeight / 2), to: nil)
+            if let click = NSEvent.mouseEvent(with: .leftMouseDown, location: rowCenter, modifierFlags: .control,
+                                              timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: launcher.panel.windowNumber,
+                                              context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                launcher.resultList.mouseDown(with: click)
+            }
+            check("⌃-click on a row does nothing", opened == nil && acted == nil && launcher.isShown)
             await press("\r", 36)
             check("↩ runs the command", opened == .open(SystemCommand.lockScreen.launchable) && !launcher.isShown)
             launcher.show()
@@ -252,6 +272,13 @@ enum Automation {
             opened = nil
             _ = (rows[1] as? NSAccessibilityElement)?.accessibilityPerformPress()
             check("pressing a row opens it", opened == second && !launcher.isShown)
+            launcher.show()
+            await type("lock")
+            opened = nil
+            let stalePress = (rows[1] as? NSAccessibilityElement)?.accessibilityPerformPress()
+            check("a row from earlier results presses nothing", stalePress == false && opened == nil && launcher.isShown)
+            await type("")
+            check("no results, no list element", !launcher.resultList.isAccessibilityElement())
 
             launcher.onAction = nil
             store.usage = originalUsage

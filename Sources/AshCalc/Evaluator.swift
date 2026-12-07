@@ -111,7 +111,6 @@ private struct Evaluator {
     var steps = 0
     var calculated = false
     var lastWasGroup = false
-    var lastWasNumber = false
 
     init(_ input: Substring, calculator: Calculator) throws {
         self.calculator = calculator
@@ -193,9 +192,7 @@ private struct Evaluator {
         guard depth <= 32 else { throw CalcError.invalid }
         var left = try primary(depth)
         var grouped = lastWasGroup
-        var literal = lastWasNumber
-        while let step = try infix(left: &left, grouped: grouped, literal: literal, minimum: minimum) {
-            literal = false
+        while let step = try infix(left: &left, grouped: grouped, minimum: minimum) {
             switch step {
             case .postfix: continue
             case .binary(let op, let rightBinding, let consume):
@@ -212,8 +209,9 @@ private struct Evaluator {
 
     enum Step { case postfix, binary(Character, Int, Bool) }
 
-    mutating func infix(left: inout Quantity, grouped: Bool, literal: Bool, minimum: Int) throws -> Step? {
+    mutating func infix(left: inout Quantity, grouped: Bool, minimum: Int) throws -> Step? {
         var op: Character, strength: Int
+        var right: Int? = nil
         var consume = true
         switch token {
         case .op("!") where minimum <= 40:
@@ -247,12 +245,13 @@ private struct Evaluator {
         case .op("*"), .name("of"): op = "*"; strength = 20
         case .op("/"):
             op = "/"; strength = 20
-            // "1/2 cup" is half a cup, not one per two cups: a fraction of two
-            // plain numbers takes the unit after it as a whole.
-            if literal, left.unit == nil {
+            // "1/2 cup" is half a cup, not one per two cups: dividing a plain
+            // number by a number takes just that number, and the unit after it
+            // goes to the quotient. "10/2/4 cup" stays left to right.
+            if left.unit == nil {
                 var peek = lexer
                 if case .number = try peek.next(), case .name(let name) = try peek.next(), calculator.unit(name) != nil {
-                    strength = 26
+                    right = 26
                 }
             }
         case .op("^"): op = "^"; strength = 30
@@ -285,16 +284,14 @@ private struct Evaluator {
         default: return nil
         }
         guard strength >= minimum else { return nil }
-        return .binary(op, strength + (op == "^" ? 0 : 1), consume)
+        return .binary(op, right ?? strength + (op == "^" ? 0 : 1), consume)
     }
 
     mutating func primary(_ depth: Int) throws -> Quantity {
         lastWasGroup = false
-        lastWasNumber = false
         switch token {
         case .number(let raw):
             try advance()
-            lastWasNumber = true
             return Quantity(value: try Lexer.magnitude(raw))
         case .op("-"):
             try advance()
@@ -307,7 +304,6 @@ private struct Evaluator {
             guard token == .op(")") else { throw CalcError.invalid }
             try advance()
             lastWasGroup = true
-            lastWasNumber = false
             return q
         case .name(let name):
             try advance()
@@ -334,7 +330,7 @@ private struct Evaluator {
     }
     /// Zero when `value` is within rounding error of it for an argument of size `x`.
     static func snapped(_ value: Double, _ x: Double) -> Double {
-        abs(value) < 1e-15 * max(1, abs(x)) ? 0 : value
+        abs(value) < 1e-15 * abs(x) ? 0 : value
     }
 
     static func factorial(_ x: Double) throws -> Magnitude {
@@ -376,7 +372,6 @@ private struct Evaluator {
         try advance()
         calculated = true
         lastWasGroup = true
-        lastWasNumber = false
         return try Self.applyFunction(name, arg, x, y, z)
     }
 

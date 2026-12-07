@@ -34,8 +34,12 @@ struct OnboardingView: View {
         .frame(width: 560, height: 470)
     }
 
+    /// The new page slides in from the side it comes from. The old page only
+    /// fades: a leaving view keeps the transition it last drew with, so a
+    /// direction on it would be stale after Back.
     private var transition: AnyTransition {
-        reduceMotion ? .opacity : .push(from: forward ? .trailing : .leading)
+        if reduceMotion { return .opacity }
+        return .asymmetric(insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity), removal: .opacity)
     }
 
     private func go(_ next: Page) {
@@ -57,7 +61,6 @@ struct OnboardingView: View {
             Spacer()
             if let previous = Page(rawValue: page.rawValue - 1) {
                 Button("Back") { go(previous) }
-                    .keyboardShortcut(.cancelAction)
             }
             if let next = Page(rawValue: page.rawValue + 1) {
                 Button("Continue") { go(next) }
@@ -315,10 +318,12 @@ struct PermissionRows: View {
                 .labelStyle(.titleAndIcon)
         case .denied:
             Button("Open Settings…") { settings.allow(target) }
+                .accessibilityLabel("Open Settings for \(target.purpose)")
         case .asking:
             ProgressView().controlSize(.small)
         default:
             Button("Allow…") { settings.allow(target) }
+                .accessibilityLabel("Allow \(target.purpose)")
         }
     }
 }

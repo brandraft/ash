@@ -92,7 +92,8 @@ public enum Catalog {
     }
 
     /// The folders people open by name. Only the folders themselves are read
-    /// (their names and icons), never what is inside, so macOS asks nothing.
+    /// (their names and icons), never what is inside. macOS checks its privacy
+    /// settings for them but never asks the person.
     public static func places(home: String? = nil) -> [Launchable] {
         let home = home ?? Self.home
         let cloud = home + "/Library/Mobile Documents/com~apple~CloudDocs"

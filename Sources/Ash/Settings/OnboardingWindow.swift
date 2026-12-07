@@ -35,8 +35,12 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
 
     private func finish() {
         window.orderOut(nil)
+        window.contentViewController = nil
         onOpen()
     }
 
     func windowDidBecomeKey(_ notification: Notification) { settings.refresh() }
+
+    /// Closed for good after the first run: let the SwiftUI views go.
+    func windowWillClose(_ notification: Notification) { window.contentViewController = nil }
 }

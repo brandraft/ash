@@ -1,13 +1,13 @@
 import Foundation
 
 /// A word and a space before a query picks where to search: `gh ash`,
-/// `yt lofi`, `w lisbon`, `maps coffee`.
+/// `yt lofi`, `w lisbon`, `maps coffee`. No `g`: the last row already
+/// searches the default engine.
 public enum SearchKeyword {
     static let engines: [String: SearchEngine] = {
         let language = Locale.preferredLanguages.first?.split(separator: "-").first.map(String.init)
         let wiki = language.map { $0.count == 2 && $0.allSatisfy(\.isLetter) } == true ? language ?? "en" : "en"
         return [
-            "g": .google,
             "ddg": SearchEngine(name: "DuckDuckGo", template: "https://duckduckgo.com/?q=%s"),
             "gh": SearchEngine(name: "GitHub", template: "https://github.com/search?q=%s"),
             "yt": SearchEngine(name: "YouTube", template: "https://www.youtube.com/results?search_query=%s"),

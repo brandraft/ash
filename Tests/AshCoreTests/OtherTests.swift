@@ -64,6 +64,9 @@ let timingAsserted = ProcessInfo.processInfo.environment["CI"] == nil
         #expect(calc.evaluate("2 +") == nil)
         #expect(calc.evaluate("$11 to eur") == "10.00 €")
         #expect(calc.evaluate("100 + 20%") == "120")
+        // Rounding noise becomes 0, a tiny true value does not.
+        #expect(calc.evaluate("sin(pi)") == "0")
+        #expect(calc.evaluate("sin(1e-20)").map { $0 != "0" } == true)
     }
 
     @Test func evaluationIsFast() throws {
@@ -131,12 +134,23 @@ let timingAsserted = ProcessInfo.processInfo.environment["CI"] == nil
         }
     }
 
-    /// An app called exactly what was typed still opens on Return.
-    @Test func exactAppNameBeatsAKeyword() {
-        let hub = Launchable(id: "hub", name: "G Hub", kind: .app, url: URL(filePath: "/G Hub.app"))
-        let r = Results.make(for: "g hub", index: SearchIndex([hub]), usage: Usage(), engine: .google, calculate: { _ in nil })
-        #expect(r.first == .open(hub))
-        #expect(r.dropFirst().first == .webSearch("hub", .google))
+    /// An app the whole text names still opens on Return; other text searches.
+    @Test func appNamedByTheWholeTextBeatsAKeyword() {
+        let apps = ["GitHub Desktop", "YouTube Music", "Wikipedia Reader"].map {
+            Launchable(id: $0, name: $0, kind: .app, url: URL(filePath: "/\($0).app"))
+        }
+        func rows(_ text: String) -> [ResultItem] {
+            Results.make(for: text, index: SearchIndex(apps), usage: Usage(), engine: .google, calculate: { _ in nil })
+        }
+        #expect(rows("gh desktop").first == .open(apps[0]))
+        guard case .webSearch(let query, let engine) = rows("gh desktop").dropFirst().first else { Issue.record("no keyword row"); return }
+        #expect(query == "desktop" && engine.name == "GitHub")
+        #expect(rows("yt music").first == .open(apps[1]))
+        for text in ["gh ash", "yt lofi", "w lisbon"] {
+            guard case .webSearch = rows(text).first else { Issue.record("\(text) should search first"); continue }
+        }
+        // No `g`: the last row already searches the default engine.
+        #expect(rows("g drive").filter { if case .webSearch = $0 { true } else { false } }.count == 1)
     }
 
     @Test func neverMoreThanMaxRows() {

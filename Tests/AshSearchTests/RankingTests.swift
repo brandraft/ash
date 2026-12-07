@@ -114,11 +114,12 @@ let expectations: [(String, String)] = [
             Ranker.rank(q, in: index, usage: Usage(), limit: 50).filter(\.isCommand).map(\.name)
         }
         for letter in "abcdefghijklmnopqrstuvwxyz" { #expect(commands(String(letter)).isEmpty, "\(letter)") }
-        for loose in ["slep", "lck", "rstrt", "trsh", "eep", "ock"] { #expect(commands(loose).isEmpty, "\(loose)") }
-        #expect(Ranker.rank("sl", in: index, usage: Usage()).first?.name == "Slack")
+        for loose in ["slep", "lck", "rstrt", "trsh", "eep", "ock", "sl", "lo", "re", "da"] { #expect(commands(loose).isEmpty, "\(loose)") }
+        // Running Sleep once credits every prefix of "sleep"; two letters still never reach it.
         var usage = Usage()
-        usage.record("command:sleep", query: "sl")
-        #expect(Ranker.rank("sl", in: index, usage: usage).first?.name == "Sleep")
+        usage.record("command:sleep", query: "sleep")
+        #expect(Ranker.rank("sl", in: index, usage: usage).first?.name == "Slack")
+        #expect(Ranker.rank("sle", in: index, usage: usage).first?.name == "Sleep")
     }
 
     @Test func noisyQueriesDoNotMatchEverything() {

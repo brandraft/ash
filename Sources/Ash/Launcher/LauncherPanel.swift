@@ -64,7 +64,7 @@ final class LauncherPanel: NSPanel {
             onCommandReturn?()
             return true
         }
-        if event.charactersIgnoringModifiers == "c", Self.modifiers(event) == [.command, .option] {
+        if event.charactersIgnoringModifiers?.lowercased() == "c", Self.modifiers(event) == [.command, .option] {
             onCopyPath?()
             return true
         }
@@ -78,7 +78,9 @@ final class LauncherPanel: NSPanel {
         case .keyDown where Self.isReturn(event) && !Self.modifiers(event).isDisjoint(with: [.option, .control])
                 && !Self.modifiers(event).contains(.command):
             if let action = ResultAction(returnWith: Self.modifiers(event)) { onReturn?(action) } else { NSSound.beep() }
-        case .flagsChanged:
+        case .flagsChanged, .keyDown:
+            // A key press also says which modifiers are down, in case their
+            // change reached another app (⌥ let go right after ⌥Space).
             onModifiersChanged?(Self.modifiers(event))
             super.sendEvent(event)
         default:

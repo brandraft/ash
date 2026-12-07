@@ -13,6 +13,7 @@ final class ResultListView: FlippedView {
             setNeedsDisplay(rowRect(selected))
             if let elements = accessibilityRows {
                 for (i, element) in elements.enumerated() { element.setAccessibilitySelected(i == selected) }
+                NSAccessibility.post(element: self, notification: .selectedChildrenChanged)
             }
         }
     }
@@ -80,7 +81,11 @@ final class ResultListView: FlippedView {
     }
 
     override func mouseMoved(with event: NSEvent) { if let index = row(at: event) { onHover?(index) } }
-    override func mouseDown(with event: NSEvent) { if let index = row(at: event) { onClick?(index, event.modifierFlags) } }
+    /// ⌃-click is the Mac's secondary click. Rows have no menu, so it does nothing.
+    override func mouseDown(with event: NSEvent) {
+        guard !event.modifierFlags.contains(.control), let index = row(at: event) else { return }
+        onClick?(index, event.modifierFlags)
+    }
 
     static func spoken(_ item: ResultItem) -> String {
         switch item {
@@ -101,14 +106,20 @@ final class ResultListView: FlippedView {
 
     // Rows are drawn, not views. Each one is an element of its own, so Voice
     // Control can name and press it, and Switch Control can step through.
-    override func isAccessibilityElement() -> Bool { true }
+    override func isAccessibilityElement() -> Bool { !items.isEmpty }
     override func accessibilityRole() -> NSAccessibility.Role? { .list }
     override func accessibilityLabel() -> String? { "Results" }
 
     override func accessibilityChildren() -> [Any]? {
         if let accessibilityRows { return accessibilityRows }
         let elements = items.enumerated().map { index, item in
-            let element = RowElement { [weak self] in self?.onPress?(index) }
+            // An assistive app may hold on to a row after the results change;
+            // pressing it then does nothing rather than open whatever moved there.
+            let element = RowElement { [weak self] in
+                guard let self, self.items.indices.contains(index), self.items[index] == item else { return false }
+                self.onPress?(index)
+                return true
+            }
             element.setAccessibilityRole(.button)
             element.setAccessibilityLabel(Self.spoken(item))
             element.setAccessibilityFrameInParentSpace(rowRect(index))
@@ -120,15 +131,29 @@ final class ResultListView: FlippedView {
         return elements
     }
 
+    override func accessibilityVisibleChildren() -> [Any]? { accessibilityChildren() }
+
+    // Assistive apps call this on the main thread.
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        let row = MainActor.assumeIsolated { () -> RowElement? in
+            guard let window, let rows = accessibilityChildren() else { return nil }
+            let local = convert(window.convertPoint(fromScreen: point), from: nil)
+            let index = Int(local.y / Metrics.rowHeight)
+            return bounds.contains(local) && rows.indices.contains(index) ? rows[index] as? RowElement : nil
+        }
+        return row ?? self
+    }
+
     override func accessibilitySelectedChildren() -> [Any]? {
         guard let rows = accessibilityChildren(), rows.indices.contains(selected) else { return [] }
         return [rows[selected]]
     }
 
-    private final class RowElement: NSAccessibilityElement {
-        private let press: @MainActor @Sendable () -> Void
+    /// Immutable after init, and only used on the main thread.
+    private final class RowElement: NSAccessibilityElement, @unchecked Sendable {
+        private let press: @MainActor @Sendable () -> Bool
 
-        init(press: @escaping @MainActor @Sendable () -> Void) {
+        init(press: @escaping @MainActor @Sendable () -> Bool) {
             self.press = press
             super.init()
         }
@@ -136,8 +161,7 @@ final class ResultListView: FlippedView {
         // Assistive apps call this on the main thread.
         override func accessibilityPerformPress() -> Bool {
             let press = press
-            MainActor.assumeIsolated { press() }
-            return true
+            return MainActor.assumeIsolated { press() }
         }
     }
 }

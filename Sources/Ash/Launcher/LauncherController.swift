@@ -121,7 +121,6 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             let origin = NSPoint(x: visible.midX - Metrics.width / 2, y: top - height)
             if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
         }
-        list.modifiers = NSEvent.modifierFlags.intersection([.command, .shift, .option, .control])
         panel.makeKeyAndOrderFront(nil)
         if shadowDirty {
             shadowDirty = false
@@ -136,6 +135,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
 
     func hide() {
         panel.orderOut(nil)
+        list.modifiers = []
         field.stringValue = ""
         store.reset()
         layoutRows()
@@ -198,14 +198,16 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         switch action {
         case .open:
             open(item)
+        // An action a row does not have beeps: it never falls back to opening,
+        // which would run a command.
         case .reveal:
-            guard let url = ResultAction.fileURL(item) else { return open(item) }
+            guard let url = ResultAction.fileURL(item) else { return NSSound.beep() }
             store.recordUsage(for: item)
             hide()
             if handledInDevelopment(action, item) { return }
             NSWorkspace.shared.activateFileViewerSelecting([url])
         case .quit, .forceQuit:
-            guard case .open(let launchable) = item, launchable.kind == .app else { return open(item) }
+            guard case .open(let launchable) = item, launchable.kind == .app else { return NSSound.beep() }
             let running = ResultAction.running(item)
             guard !running.isEmpty else { return NSSound.beep() }
             hide()

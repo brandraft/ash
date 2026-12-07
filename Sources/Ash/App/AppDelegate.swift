@@ -16,10 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var checkingRates = false
     private(set) lazy var settingsModel = SettingsModel(hotKeys: hotKeys)
     private(set) lazy var settings = SettingsWindow(model: settingsModel)
-    private(set) lazy var onboarding = OnboardingWindow(settings: settingsModel) { [weak self] in
-        if LoginItem.isInstalled { UserDefaults.standard.set(true, forKey: "Welcomed") }
-        self?.launcher.show()
-    }
+    private(set) lazy var onboarding = OnboardingWindow(settings: settingsModel) { [weak self] in self?.launcher.show() }
     private(set) lazy var hotKeys = HotKeys { [weak self] in self?.launcher.toggle() }
     private(set) lazy var menuBar = MenuBarController(
         hotKeys: hotKeys, showLauncher: { [weak self] in self?.launcher.show() },

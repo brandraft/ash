@@ -55,12 +55,14 @@ final class SettingsModel {
         checkPermission(target, ask: true)
     }
 
-    /// Off the main thread: asking waits for the person to answer. While
-    /// macOS asks, only the answer may change the state.
+    /// Off the main thread: asking waits for the person to answer. One queue,
+    /// so answers arrive in order, and while macOS asks only its answer counts.
+    private static let permissionQueue = DispatchQueue(label: "ash.permissions", qos: .userInitiated)
+
     private func checkPermission(_ target: SystemCommands.Target, ask: Bool) {
         guard permissions[target] != .asking else { return }
         if ask { permissions[target] = .asking }
-        DispatchQueue.global(qos: .userInitiated).async {
+        Self.permissionQueue.async {
             let result = SystemCommands.permission(target, ask: ask)
             DispatchQueue.main.async {
                 if ask || self.permissions[target] != .asking { self.permissions[target] = result }

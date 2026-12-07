@@ -72,7 +72,7 @@ public enum Matcher {
         func width(_ lead: UInt8) -> Int { lead < 0xC0 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4 }
         let characters = q.reduce(0) { $1 & 0xC0 == 0x80 ? $0 : $0 + 1 }
         var best: Double?
-        for start in starts {
+        for start in starts where s[start] == q[0] {
             var i = start, j = 0, adjacent = 0, end = -1
             while j < q.count {
                 let n = width(q[j])

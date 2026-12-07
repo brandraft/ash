@@ -58,12 +58,16 @@ enum SystemCommands {
     /// its prompt if the person has not answered yet. Blocks, so call it off
     /// the main thread.
     nonisolated static func permission(_ target: Target, ask: Bool) -> Permission {
-        guard let address = NSAppleEventDescriptor(bundleIdentifier: target.rawValue).aeDesc else { return .unknown }
-        switch AEDeterminePermissionToAutomateTarget(address, typeWildCard, typeWildCard, ask) {
-        case noErr: return .allowed
-        case OSStatus(errAEEventNotPermitted): return .denied
-        case OSStatus(errAEEventWouldRequireUserConsent): return .notAsked
-        default: return .unknown
+        // `aeDesc` points into the descriptor, which must outlive the call.
+        let descriptor = NSAppleEventDescriptor(bundleIdentifier: target.rawValue)
+        return withExtendedLifetime(descriptor) {
+            guard let address = descriptor.aeDesc else { return .unknown }
+            switch AEDeterminePermissionToAutomateTarget(address, typeWildCard, typeWildCard, ask) {
+            case noErr: return .allowed
+            case OSStatus(errAEEventNotPermitted): return .denied
+            case OSStatus(errAEEventWouldRequireUserConsent): return .notAsked
+            default: return .unknown
+            }
         }
     }
 
@@ -100,9 +104,14 @@ enum SystemCommands {
         alert.addButton(withTitle: "Open Privacy & Security")
         alert.addButton(withTitle: "Cancel")
         NSApp.activate()
-        if alert.runModal() == .alertFirstButtonReturn { openAutomationSettings() }
+        let open = alert.runModal() == .alertFirstButtonReturn
+        // Ash has no window to return to; give focus back to the app before it.
+        NSApp.hide(nil)
+        if open { openAutomationSettings() }
     }
 
+    /// macOS gives a destructive button no Return key, so a repeated Return
+    /// cannot confirm; Escape cancels.
     private static func confirmEmptyTrash() -> Bool {
         let alert = NSAlert()
         alert.messageText = "Empty the Trash?"
@@ -111,7 +120,9 @@ enum SystemCommands {
         empty.hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
         NSApp.activate()
-        return alert.runModal() == .alertFirstButtonReturn
+        let confirmed = alert.runModal() == .alertFirstButtonReturn
+        NSApp.hide(nil)
+        return confirmed
     }
 
     // Private functions, looked up at run time. If a macOS update removes
