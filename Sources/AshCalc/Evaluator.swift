@@ -2,29 +2,50 @@ import Foundation
 
 public struct Calculator: Sendable {
     let rates: [String: Decimal]
+    /// Money is written as this locale writes it, and an amount on its own
+    /// is converted to the currency of its region, as Spotlight does.
+    let locale: Locale
+    private let localCode: String?
+    private let localSymbol: String?
 
-    public init?(ratesXML: String?, useFallbackRates: Bool = false) {
+    public init?(ratesXML: String?, useFallbackRates: Bool = false, locale: Locale = .current) {
         let supplied = ratesXML.map(ExchangeRates.parse) ?? [:]
         rates = supplied.isEmpty && useFallbackRates ? ExchangeRates.parse(ExchangeRates.bundledFallbackXML) : supplied
+        self.locale = locale
+        localCode = locale.currency?.identifier
+        localSymbol = locale.currencySymbol
     }
 
     func unit(_ name: Substring, preferred: Dimension? = nil) -> UnitValue? {
         if let physical = UnitRegistry.unit(name, preferred: preferred) { return physical }
-        guard !rates.isEmpty else { return nil }
-        let code: String
-        switch name {
-        case "€": code = "EUR"
-        case "$": code = "USD"
-        case "£": code = "GBP"
-        case "¥": code = "JPY"
-        case "₩": code = "KRW"
-        default: code = name.uppercased()
+        return currency(code(for: name))
+    }
+
+    private static let symbols: [Substring: String] = ["€": "EUR", "$": "USD", "£": "GBP", "¥": "JPY", "₩": "KRW"]
+    /// Names people type for the most used currencies, as in "100 yen".
+    private static let names: [String: Substring] = ["dollar": "$", "dollars": "$", "euro": "€", "euros": "€", "yen": "JPY"]
+
+    /// A symbol, or a dollar, is the region's own currency where the region
+    /// writes its money with that symbol, like $ in Canada. Elsewhere $ is
+    /// the US dollar.
+    private func code(for typed: Substring) -> String {
+        let name = Self.names[typed.lowercased()] ?? typed
+        if let usual = Self.symbols[name] {
+            if let localCode, localSymbol == String(name), rates[localCode] != nil { return localCode }
+            return usual
         }
+        return name.uppercased()
+    }
+
+    func currency(_ code: String) -> UnitValue? {
         guard let rate = rates[code] else { return nil }
         let symbol = ["EUR":"€", "USD":"$", "GBP":"£", "JPY":"¥", "KRW":"₩", "HUF":"Ft", "IDR":"Rp"][code] ?? code
         let places = ["JPY","KRW","IDR","ISK","HUF"].contains(code) ? 0 : ["BHD","OMR"].contains(code) ? 3 : 2
-        return UnitValue(symbol: symbol, dimension: .money, currencyRate: rate, places: places)
+        return UnitValue(symbol: symbol, dimension: .money, currencyRate: rate, places: places, currencyCode: code)
     }
+
+    /// The region's currency, when there is a rate for it.
+    var localCurrency: UnitValue? { localCode.flatMap(currency) }
 
     public func evaluate(_ raw: String) -> String? {
         guard raw.utf8.prefix(257).count <= 256 else { return nil }
@@ -151,8 +172,13 @@ private struct Evaluator {
             calculated = true
         }
         try finish()
+        // An amount alone, like "$100" or "50 €", becomes the region's money.
+        if !calculated, let code = quantity.unit?.currencyCode, let local = calculator.localCurrency, local.currencyCode != code {
+            quantity = Quantity(value: try quantity.converted(to: local), unit: local)
+            calculated = true
+        }
         guard calculated else { throw CalcError.invalid }
-        return try NumberFormat.render(quantity.value, unit: quantity.unit)
+        return try NumberFormat.render(quantity.value, unit: quantity.unit, locale: calculator.locale)
     }
 
     mutating func finish() throws {

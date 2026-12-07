@@ -7,6 +7,7 @@ struct UnitValue: Sendable {
     var offset: Decimal = 0
     var currencyRate: Decimal?
     var places: Int?
+    var currencyCode: String?
     var luminous: Int8 = 0
 }
 
