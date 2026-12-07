@@ -64,7 +64,9 @@ final class LauncherPanel: NSPanel {
             onCommandReturn?()
             return true
         }
-        if event.charactersIgnoringModifiers?.lowercased() == "c", Self.modifiers(event) == [.command, .option] {
+        // The C key by position too, for layouts whose letter there is not Latin.
+        let letter = event.charactersIgnoringModifiers?.lowercased()
+        if letter == "c" || event.keyCode == 8 && letter?.first?.isASCII == false, Self.modifiers(event) == [.command, .option] {
             onCopyPath?()
             return true
         }

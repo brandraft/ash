@@ -33,9 +33,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         content.addSubview(searchBar)
         content.addSubview(separator)
         list.onHover = { [weak self] in self?.select($0) }
+        // A click maps like Return: ⇧ opens as ⇧↩ does, and anything without
+        // an action beeps rather than open (and maybe run) the row.
         list.onClick = { [weak self] index, flags in
             self?.select(index)
-            self?.perform(ResultAction(returnWith: flags) ?? .open)
+            if let action = ResultAction(returnWith: flags.subtracting(.shift)) { self?.perform(action) } else { NSSound.beep() }
         }
         list.onPress = { [weak self] in self?.select($0); self?.perform() }
         content.addSubview(list)
@@ -121,6 +123,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
             let origin = NSPoint(x: visible.midX - Metrics.width / 2, y: top - height)
             if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
         }
+        // An alert hides Ash afterwards to hand focus back; a hidden app's
+        // windows stay off screen until it unhides.
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         panel.makeKeyAndOrderFront(nil)
         if shadowDirty {
             shadowDirty = false

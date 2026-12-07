@@ -30,11 +30,14 @@ import Testing
         #expect(try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate == attributes.contentModificationDate)
         // Fewer items reuse the file: the launch index has no folders yet,
         // and the scan that follows adds them back.
+        let other = Launchable(id: "/System/Applications/Music.app", name: "Music", kind: .app, url: URL(filePath: "/System/Applications/Music.app"))
+        await warm(atlas, items: [settings, other], appearance: appearance)
+        let both = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        #expect(both.fileSize == 3 * 16_384)
         await warm(atlas, items: [settings], appearance: appearance)
         #expect(atlas.icon(for: settings) != nil)
-        #expect(try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate == attributes.contentModificationDate)
-        let other = Launchable(id: "/System/Applications/Music.app", name: "Music", kind: .app, url: URL(filePath: "/System/Applications/Music.app"))
         await warm(atlas, items: [other], appearance: appearance)
+        #expect(try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate == both.contentModificationDate)
         #expect(atlas.icon(for: settings) == nil)
         #expect(atlas.icon(for: other) != nil)
         let oldPixels = try #require(original.dataProvider?.data)

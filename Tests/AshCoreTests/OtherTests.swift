@@ -139,14 +139,15 @@ let timingAsserted = ProcessInfo.processInfo.environment["CI"] == nil
         let apps = ["GitHub Desktop", "YouTube Music", "Wikipedia Reader"].map {
             Launchable(id: $0, name: $0, kind: .app, url: URL(filePath: "/\($0).app"))
         }
+        let pane = Launchable(id: "pane:wallet", name: "Wallet & Apple Pay", kind: .settingsPane, url: URL(filePath: "/wallet"))
         func rows(_ text: String) -> [ResultItem] {
-            Results.make(for: text, index: SearchIndex(apps), usage: Usage(), engine: .google, calculate: { _ in nil })
+            Results.make(for: text, index: SearchIndex(apps + [pane]), usage: Usage(), engine: .google, calculate: { _ in nil })
         }
         #expect(rows("gh desktop").first == .open(apps[0]))
         guard case .webSearch(let query, let engine) = rows("gh desktop").dropFirst().first else { Issue.record("no keyword row"); return }
         #expect(query == "desktop" && engine.name == "GitHub")
         #expect(rows("yt music").first == .open(apps[1]))
-        for text in ["gh ash", "yt lofi", "w lisbon"] {
+        for text in ["gh ash", "yt lofi", "w lisbon", "w apple"] {
             guard case .webSearch = rows(text).first else { Issue.record("\(text) should search first"); continue }
         }
         // No `g`: the last row already searches the default engine.

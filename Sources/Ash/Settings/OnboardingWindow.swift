@@ -35,7 +35,8 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
 
     private func finish() {
         window.orderOut(nil)
-        window.contentViewController = nil
+        // Called from a SwiftUI button: let its action finish before the views go.
+        DispatchQueue.main.async { [weak self] in self?.window.contentViewController = nil }
         onOpen()
     }
 

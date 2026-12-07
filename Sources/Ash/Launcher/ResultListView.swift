@@ -47,10 +47,11 @@ final class ResultListView: FlippedView {
 
     func show(_ items: [ResultItem], selected: Int, icons: IconAtlas) {
         self.icons = icons
+        if self.items != items {
+            self.items = items
+            reloadRows()
+        }
         self.selected = selected
-        guard self.items != items else { return }
-        self.items = items
-        reloadRows()
     }
 
     private func reloadRows() {
@@ -141,7 +142,7 @@ final class ResultListView: FlippedView {
             let index = Int(local.y / Metrics.rowHeight)
             return bounds.contains(local) && rows.indices.contains(index) ? rows[index] as? RowElement : nil
         }
-        return row ?? self
+        return row ?? super.accessibilityHitTest(point)
     }
 
     override func accessibilitySelectedChildren() -> [Any]? {

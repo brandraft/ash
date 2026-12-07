@@ -13,7 +13,8 @@ public enum Results {
 
     /// Calculator answer first, then a keyword search (`gh ash`) and an
     /// address the user typed, unless an app is called exactly that (or, for
-    /// a keyword, the whole text names an app: `gh desktop`), then apps,
+    /// a keyword, the whole text names an app: `gh desktop`, but not a
+    /// settings pane: `w apple` still searches), then apps,
     /// folders and commands, and a web search as the last row.
     public static func make(
         for text: String,
@@ -34,10 +35,10 @@ public enum Results {
         let slots = maxRows - rows.count - typed.count - 1
         let apps = Ranker.rank(trimmed, in: index, usage: usage, limit: slots, now: now,
                                frontmostBundleID: frontmostBundleID, keyboardLayout: keyboardLayout)
-        let query = Query(trimmed)
-        let named = apps.first.map { app in
-            Query(app.name).compact == query.compact
-                || keyword != nil && (Matcher.match(query, SearchKey(app.name))?.tier ?? .typo) >= .wordChunks
+        let named = !typed.isEmpty && apps.first.map { app in
+            let query = Query(trimmed)
+            return Query(app.name).compact == query.compact
+                || keyword != nil && app.kind == .app && (Matcher.match(query, SearchKey(app.name))?.tier ?? .typo) >= .wordChunks
         } ?? false
         if !named { rows += typed }
         rows += apps.map(ResultItem.open)

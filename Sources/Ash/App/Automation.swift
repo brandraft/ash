@@ -255,6 +255,14 @@ enum Automation {
                 launcher.resultList.mouseDown(with: click)
             }
             check("⌃-click on a row does nothing", opened == nil && acted == nil && launcher.isShown)
+            for held: NSEvent.ModifierFlags in [.command, [.option, .shift]] {
+                if let click = NSEvent.mouseEvent(with: .leftMouseDown, location: rowCenter, modifierFlags: held,
+                                                  timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: launcher.panel.windowNumber,
+                                                  context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                    launcher.resultList.mouseDown(with: click)
+                }
+                check("a modified click without an action does nothing", opened == nil && acted == nil && launcher.isShown)
+            }
             await press("\r", 36)
             check("↩ runs the command", opened == .open(SystemCommand.lockScreen.launchable) && !launcher.isShown)
             launcher.show()
@@ -289,6 +297,29 @@ enum Automation {
             await type("١.١.١.١")
             check("Arabic-Indic digits do not crash", launcher.isShown && launcher.store.results.last == .webSearch("١.١.١.١", .google))
             launcher.onOpen = nil
+
+            // An alert hides Ash when it closes; the shortcut must still open it.
+            launcher.hide()
+            NSApp.activate()
+            NSApp.hide(nil)
+            try? await Task.sleep(for: .milliseconds(300))
+            launcher.show()
+            try? await Task.sleep(for: .milliseconds(300))
+            check("Ash opens after it was hidden", !NSApp.isHidden && launcher.panel.isVisible && launcher.panel.isKeyWindow)
+            launcher.hide()
+
+            // "Open Ash" on the last first-run page closes it and opens Ash.
+            app.onboarding.show(page: .setup)
+            try? await Task.sleep(for: .milliseconds(500))
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                windowNumber: app.onboarding.window.windowNumber, context: nil, characters: "\r",
+                                                charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) { NSApp.sendEvent(event) }
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            check("Open Ash closes the first-run window and opens Ash",
+                  !app.onboarding.window.isVisible && app.onboarding.window.contentViewController == nil && launcher.isShown)
+            launcher.hide()
 
             // One shortcut at a time.
             let originalKey = HotKey.saved()
