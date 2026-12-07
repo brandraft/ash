@@ -1,10 +1,9 @@
 import AshCore
 import SwiftUI
 
-/// The first-run window: the shortcut, what to type, what Return can do,
-/// then permissions and login. Every page is optional after the first.
+/// The first-run window: the shortcut and login, then what to type.
 struct OnboardingView: View {
-    enum Page: Int, CaseIterable { case welcome, type, results, setup }
+    enum Page: Int, CaseIterable { case welcome, type }
 
     let settings: SettingsModel
     let finish: () -> Void
@@ -21,14 +20,18 @@ struct OnboardingView: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                content(page)
-                    .id(page)
-                    .transition(transition)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                // Scrolls only if notes make a page taller than the window.
+                ScrollView {
+                    content(page)
+                        .padding(.horizontal, 44)
+                        .padding(.top, 36)
+                        .padding(.bottom, 8)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .id(page)
+                .transition(transition)
             }
             .clipped()
-            .padding(.horizontal, 44)
-            .padding(.top, 36)
             footer
         }
         .frame(width: 560, height: 470)
@@ -78,8 +81,6 @@ struct OnboardingView: View {
         switch page {
         case .welcome: WelcomePage(settings: settings)
         case .type: TypePage()
-        case .results: ResultsPage()
-        case .setup: SetupPage(settings: settings)
         }
     }
 }
@@ -109,6 +110,8 @@ private struct WelcomePage: View {
             }
             ShortcutPicker(settings: settings)
                 .padding(.top, 10)
+            LoginToggle(settings: settings, alignment: .center)
+                .padding(.top, 4)
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
@@ -121,33 +124,16 @@ private struct TypePage: View {
             FeatureRow(symbol: "square.grid.2x2", title: "Apps, folders and settings", examples: ["saf", "downloads", "wifi"])
             FeatureRow(symbol: "equal", title: "Math and conversions", examples: ["20% of 50", "5 km to mi", "100 usd to eur"])
             FeatureRow(symbol: "globe", title: "Websites and searches", examples: ["github.com", "gh ash", "yt lofi", "w lisbon"])
-            FeatureRow(symbol: "command", title: "Commands", examples: ["lock", "sleep", "empty trash", "dark mode"])
-        }
-    }
-}
-
-private struct ResultsPage: View {
-    var body: some View {
-        PageLayout(title: "Do more with a result", subtitle: "Hold a key to see what Return will do.") {
-            ShortcutRow(keys: "↩", title: "Open")
-            ShortcutRow(keys: "⌥↩", title: "Show in Finder")
-            ShortcutRow(keys: "⌥⌘C", title: "Copy path")
-            ShortcutRow(keys: "⌃↩", title: "Quit the app")
-            ShortcutRow(keys: "⌃⌥↩", title: "Force quit the app")
-            ShortcutRow(keys: "⌘↩", title: "Search the web for what you typed")
-        }
-    }
-}
-
-private struct SetupPage: View {
-    let settings: SettingsModel
-
-    var body: some View {
-        PageLayout(title: "Finish setting up",
-                   subtitle: "Empty Trash, Restart, Shut Down and Log Out ask Finder or the login window to act. macOS asks you once.") {
-            PermissionRows(settings: settings)
-            Divider().padding(.vertical, 4)
-            LoginToggle(settings: settings)
+            FeatureRow(symbol: "command", title: "Commands", examples: ["lock", "sleep", "dark mode"])
+            HStack(spacing: 6) {
+                KeyCaps("⌘↩")
+                Text("searches the web for what you typed.")
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .padding(.top, 6)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Command-Return searches the web for what you typed.")
         }
     }
 }
@@ -202,21 +188,7 @@ private struct FeatureRow: View {
     }
 }
 
-private struct ShortcutRow: View {
-    let keys: String
-    let title: String
-
-    var body: some View {
-        HStack(spacing: 14) {
-            KeyCaps(keys).frame(width: 110, alignment: .leading)
-            Text(title).font(.body)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title): \(keys)")
-    }
-}
-
-/// "⌥Space" as two keys, "⌥⌘C" as three.
+/// "⌥Space" as two keys, "⌘↩" as two.
 struct KeyCaps: View {
     let keys: [String]
 
@@ -271,9 +243,10 @@ struct ShortcutPicker: View {
 
 struct LoginToggle: View {
     let settings: SettingsModel
+    var alignment = HorizontalAlignment.leading
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: alignment, spacing: 6) {
             Toggle("Open Ash at login", isOn: Binding(get: { settings.loginEnabled }, set: settings.setLogin))
                 .disabled(!settings.installed)
             if !settings.installed {
@@ -282,48 +255,6 @@ struct LoginToggle: View {
                 Text("Allow Ash in System Settings → General → Login Items.").font(.callout).foregroundStyle(.secondary)
                 Button("Open Login Items…", action: settings.openLoginItems).controlSize(.small)
             }
-        }
-    }
-}
-
-/// One row per app that commands talk to, with what macOS says about it.
-struct PermissionRows: View {
-    let settings: SettingsModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(SystemCommands.Target.allCases) { target in
-                HStack(spacing: 12) {
-                    Image(systemName: target == .finder ? "trash" : "power")
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                        .frame(width: 30)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(target.purpose).font(.headline)
-                        Text("Asks \(target.name)").font(.callout).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    state(target)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private func state(_ target: SystemCommands.Target) -> some View {
-        switch settings.permissions[target] {
-        case .allowed:
-            Label("Allowed", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
-                .labelStyle(.titleAndIcon)
-        case .denied:
-            Button("Open Settings…") { settings.allow(target) }
-                .accessibilityLabel("Open Settings for \(target.purpose)")
-        case .asking:
-            ProgressView().controlSize(.small)
-        default:
-            Button("Allow…") { settings.allow(target) }
-                .accessibilityLabel("Allow \(target.purpose)")
         }
     }
 }

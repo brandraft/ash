@@ -173,74 +173,44 @@ enum Automation {
             store.usage = Usage()
             launcher.show()
 
-            // Folders, commands, keywords and the actions on a result, with
-            // the real catalog. Hooks stand in for Finder and the commands.
+            // Folders, commands and keywords, with the real catalog. The open
+            // hook stands in for Finder and the commands.
             @MainActor func topItem() -> Launchable? { if case .open(let item) = store.results.first { item } else { nil } }
-            var acted: (action: ResultAction, item: ResultItem)?
-            launcher.onAction = { acted = ($0, $1) }
-            opened = nil
-            launcher.onOpen = { opened = $0 }
-            @MainActor func flags(_ flags: NSEvent.ModifierFlags) {
-                if let event = NSEvent.keyEvent(with: .flagsChanged, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
-                                                windowNumber: launcher.panel.windowNumber, context: nil, characters: "",
-                                                charactersIgnoringModifiers: "", isARepeat: false, keyCode: 58) {
-                    NSApp.sendEvent(event)
+            @MainActor func click(_ held: NSEvent.ModifierFlags) {
+                let row = launcher.resultList.convert(NSPoint(x: 40, y: Metrics.rowHeight / 2), to: nil)
+                if let event = NSEvent.mouseEvent(with: .leftMouseDown, location: row, modifierFlags: held,
+                                                  timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: launcher.panel.windowNumber,
+                                                  context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                    launcher.resultList.mouseDown(with: event)
                 } else { failures += 1 }
             }
+            opened = nil
+            launcher.onOpen = { opened = $0 }
 
             await type("applications")
+            let folder = store.results.first
             check("applications finds the Applications folder", topItem()?.id == "/Applications" && topItem()?.kind == .folder)
-            flags(.option)
-            check("holding ⌥ tells the list", launcher.resultList.modifiers == .option)
-            check("the label says Show in Finder", ResultAction.label(for: store.results[0], flags: .option) == "Show in Finder  ⌥↩")
-            flags([])
-            check("letting go tells the list", launcher.resultList.modifiers.isEmpty)
-            await press("\r", 36, .option)
-            if case .open(let item) = acted?.item {
-                check("⌥↩ shows the folder in Finder", acted?.action == .reveal && item.id == "/Applications" && !launcher.isShown)
-            } else { check("⌥↩ shows the folder in Finder", false) }
-
-            launcher.show()
-            await type("applications")
-            board.clearContents()
-            acted = nil
-            await press("c", 8, [.command, .option])
-            check("⌥⌘C copies the path", board.string(forType: .string) == "/Applications" && acted?.action == .copyPath && !launcher.isShown)
-            launcher.show()
-            await type("applications")
-            board.clearContents()
-            await press("C", 8, [.command, .option, .capsLock])
-            check("⌥⌘C works with Caps Lock on", board.string(forType: .string) == "/Applications")
-            launcher.show()
-            await type("applications")
-            acted = nil
-            let folderRow = launcher.resultList.convert(NSPoint(x: 40, y: Metrics.rowHeight / 2), to: nil)
-            if let click = NSEvent.mouseEvent(with: .leftMouseDown, location: folderRow, modifierFlags: [.option, .shift],
-                                              timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: launcher.panel.windowNumber,
-                                              context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
-                launcher.resultList.mouseDown(with: click)
+            // ⌥ or ⌃ may still be down from the shortcut: Return opens all the same.
+            for (held, name): (NSEvent.ModifierFlags, String) in [(.option, "⌥↩"), (.control, "⌃↩"), ([.option, .control], "⌃⌥↩"), (.shift, "⇧↩")] {
+                launcher.show()
+                await type("applications")
+                opened = nil
+                await press("\r", 36, held)
+                check("\(name) opens", opened == folder && !launcher.isShown && launcher.field.stringValue.isEmpty)
             }
-            check("⌥⇧-click does what ⌥⇧↩ does: nothing", acted == nil && launcher.isShown)
-
+            for (held, name): (NSEvent.ModifierFlags, String) in [([], "a click"), (.option, "⌥-click"), (.command, "⌘-click"), (.shift, "⇧-click")] {
+                launcher.show()
+                await type("applications")
+                opened = nil
+                click(held)
+                check("\(name) opens", opened == folder && !launcher.isShown)
+            }
+            // ⌃-click is the Mac's secondary click. Rows have no menu.
             launcher.show()
-            await type("finder")
-            acted = nil
-            await press("\r", 36, .control)
-            check("⌃↩ quits a running app", acted?.action == .quit && !launcher.isShown)
-            if case .open(let item) = acted?.item { check("⌃↩ picks Finder", item.name == "Finder") } else { check("⌃↩ picks Finder", false) }
-            launcher.show()
-            await type("finder")
-            acted = nil
-            await press("\r", 36, [.control, .option])
-            check("⌃⌥↩ force quits", acted?.action == .forceQuit)
-            launcher.show()
-            await type("chess")
-            acted = nil
-            let chessRunning = topItem().map { !ResultAction.running(.open($0)).isEmpty } ?? true
-            await press("\r", 36, .control)
-            check("⌃↩ on an app that is not running does nothing", chessRunning || (acted == nil && launcher.isShown))
-            await press("\r", 36, [.shift, .option, .control])
-            check("an unknown combination does nothing", acted == nil && launcher.isShown)
+            await type("applications")
+            opened = nil
+            click(.control)
+            check("⌃-click on a row does nothing", opened == nil && launcher.isShown)
 
             for letter in "abcdefghijklmnopqrstuvwxyz" {
                 await type(String(letter))
@@ -248,31 +218,13 @@ enum Automation {
                     check("\(letter) offers no command", false)
                 }
             }
+            for gone in ["restart", "shut down", "log out", "empty trash"] {
+                await type(gone)
+                check("\(gone) is not a command", !store.results.contains { if case .open(let item) = $0 { item.isCommand } else { false } })
+            }
             await type("lock")
             check("lock offers Lock Screen", topItem()?.kind == .command(.lockScreen))
-            // A command has no ⌥, ⌃ or ⌃⌥ action, and must not run instead.
-            for held: NSEvent.ModifierFlags in [.option, .control, [.control, .option]] {
-                opened = nil
-                acted = nil
-                await press("\r", 36, held)
-                check("a modified Return on a command does nothing", opened == nil && acted == nil && launcher.isShown)
-            }
-            // ⌃-click is the Mac's secondary click, not Quit.
-            let rowCenter = launcher.resultList.convert(NSPoint(x: 40, y: Metrics.rowHeight / 2), to: nil)
-            if let click = NSEvent.mouseEvent(with: .leftMouseDown, location: rowCenter, modifierFlags: .control,
-                                              timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: launcher.panel.windowNumber,
-                                              context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
-                launcher.resultList.mouseDown(with: click)
-            }
-            check("⌃-click on a row does nothing", opened == nil && acted == nil && launcher.isShown)
-            for held: NSEvent.ModifierFlags in [.command, [.option, .shift]] {
-                if let click = NSEvent.mouseEvent(with: .leftMouseDown, location: rowCenter, modifierFlags: held,
-                                                  timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: launcher.panel.windowNumber,
-                                                  context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
-                    launcher.resultList.mouseDown(with: click)
-                }
-                check("a modified click without an action does nothing", opened == nil && acted == nil && launcher.isShown)
-            }
+            opened = nil
             await press("\r", 36)
             check("↩ runs the command", opened == .open(SystemCommand.lockScreen.launchable) && !launcher.isShown)
             launcher.show()
@@ -298,7 +250,6 @@ enum Automation {
             await type("")
             check("no results, no list element", !launcher.resultList.isAccessibilityElement())
 
-            launcher.onAction = nil
             store.usage = originalUsage
             store.onUse = persist
             launcher.show()
@@ -308,7 +259,7 @@ enum Automation {
             check("Arabic-Indic digits do not crash", launcher.isShown && launcher.store.results.last == .webSearch("١.١.١.١", .google))
             launcher.onOpen = nil
 
-            // An alert hides Ash when it closes; the shortcut must still open it.
+            // If something hides Ash, the shortcut must still open it.
             launcher.hide()
             NSApp.activate()
             NSApp.hide(nil)
@@ -319,7 +270,7 @@ enum Automation {
             launcher.hide()
 
             // "Open Ash" on the last first-run page closes it and opens Ash.
-            app.onboarding.show(page: .setup)
+            app.onboarding.show(page: .type)
             try? await Task.sleep(for: .milliseconds(500))
             for type in [NSEvent.EventType.keyDown, .keyUp] {
                 if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -330,6 +281,45 @@ enum Automation {
             check("Open Ash closes the first-run window and opens Ash",
                   !app.onboarding.window.isVisible && app.onboarding.window.contentViewController == nil && launcher.isShown)
             launcher.hide()
+
+            // A reopen in the same turn as "Open Ash" opens Settings and never
+            // brings back the first-run window, blank or not.
+            app.onboarding.show(page: .type)
+            try? await Task.sleep(for: .milliseconds(500))
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                windowNumber: app.onboarding.window.windowNumber, context: nil, characters: "\r",
+                                                charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) { NSApp.sendEvent(event) }
+            }
+            _ = app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+            try? await Task.sleep(for: .milliseconds(300))
+            check("a reopen right after Open Ash shows Settings, not the first run",
+                  app.settings.window.isVisible && !app.onboarding.window.isVisible && app.onboarding.window.contentViewController == nil)
+            app.settings.window.orderOut(nil)
+            launcher.hide()
+
+            // Opening Ash again during the first run brings that window back
+            // instead of putting Settings, with the same controls, on top.
+            app.onboarding.show()
+            try? await Task.sleep(for: .milliseconds(300))
+            _ = app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: true)
+            try? await Task.sleep(for: .milliseconds(300))
+            // In front, not key: a run started over SSH may not take focus.
+            check("reopening during the first run keeps it in front",
+                  app.onboarding.window.isVisible && NSApp.orderedWindows.first === app.onboarding.window)
+            check("reopening during the first run opens no Settings", !app.settings.window.isVisible)
+            // Hidden, Ash still has the first run open: Settings must not appear over it.
+            NSApp.hide(nil)
+            try? await Task.sleep(for: .milliseconds(300))
+            _ = app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+            try? await Task.sleep(for: .milliseconds(300))
+            check("reopening while hidden during the first run opens no Settings",
+                  !app.settings.window.isVisible && app.onboarding.window.isVisible)
+            app.onboarding.window.close()
+            _ = app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+            try? await Task.sleep(for: .milliseconds(300))
+            check("reopening afterwards shows Settings", app.settings.window.isVisible)
+            app.settings.window.orderOut(nil)
 
             // One shortcut at a time.
             let originalKey = HotKey.saved()
@@ -505,9 +495,8 @@ enum Automation {
                        ("conversion", "72f to c"), ("url", "github.com"), ("settings", "blue"), ("search", "weather in lisbon"),
                        ("star", "8*9"), ("times-x", "8x9"), ("equals", "8*9="), ("thousands", "1 000 * 3"), ("implicit", "2(3+4)"),
                        ("modulo", "10 % 3"), ("arabic-ip", "١.١.١.١"), ("gcd-nan", "gcd(1, NaN)"),
-                       ("folder", "applications"), ("reveal", "applications"), ("quit", "finder"), ("command", "lock"),
+                       ("folder", "applications"), ("command", "lock"),
                        ("keyword", "gh ash"), ("shadow-list", "s"), ("shadow-reopen", "")]
-        let held: [String: NSEvent.ModifierFlags] = ["reveal": .option, "quit": .control]
         var remaining = queries.flatMap { q in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)].map { (q.0, q.1, $0.0, $0.1) } }[...]
         func next() {
             guard let (name, query, theme, appearance) = remaining.popFirst() else { return windows() }
@@ -525,7 +514,6 @@ enum Automation {
             launcher.show()
             launcher.field.stringValue = query
             launcher.refresh()
-            launcher.resultList.modifiers = held[name] ?? []
             launcher.field.currentEditor()?.selectedRange = NSRange(location: query.utf16.count, length: 0)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                 if let image = capture(launcher.panel), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {

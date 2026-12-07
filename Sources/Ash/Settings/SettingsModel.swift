@@ -14,18 +14,6 @@ final class SettingsModel {
     private(set) var installed = false
     private(set) var loginEnabled = false
     private(set) var needsApproval = false
-    private(set) var permissions = Permissions()
-
-    /// What macOS says about the Apple events commands send. Two apps, so
-    /// two fields: a dictionary costs more code than it saves.
-    struct Permissions: Equatable {
-        var finder = SystemCommands.Permission.unknown
-        var loginWindow = SystemCommands.Permission.unknown
-        subscript(target: SystemCommands.Target) -> SystemCommands.Permission {
-            get { target == .finder ? finder : loginWindow }
-            set { if target == .finder { finder = newValue } else { loginWindow = newValue } }
-        }
-    }
 
     init(hotKeys: HotKeys) { self.hotKeys = hotKeys }
 
@@ -46,28 +34,6 @@ final class SettingsModel {
         let status = LoginItem.status
         needsApproval = installed && status == .requiresApproval
         loginEnabled = installed && (status == .enabled || needsApproval)
-        for target in SystemCommands.Target.allCases { checkPermission(target, ask: false) }
-    }
-
-    /// Asks macOS, or opens Privacy & Security once the person has said no.
-    func allow(_ target: SystemCommands.Target) {
-        if permissions[target] == .denied { return SystemCommands.openAutomationSettings() }
-        checkPermission(target, ask: true)
-    }
-
-    /// Off the main thread: asking waits for the person to answer. One queue,
-    /// so answers arrive in order, and while macOS asks only its answer counts.
-    private static let permissionQueue = DispatchQueue(label: "ash.permissions", qos: .userInitiated)
-
-    private func checkPermission(_ target: SystemCommands.Target, ask: Bool) {
-        guard permissions[target] != .asking else { return }
-        if ask { permissions[target] = .asking }
-        Self.permissionQueue.async {
-            let result = SystemCommands.permission(target, ask: ask)
-            DispatchQueue.main.async {
-                if ask || self.permissions[target] != .asking { self.permissions[target] = result }
-            }
-        }
     }
 
     func select(_ key: HotKey) {

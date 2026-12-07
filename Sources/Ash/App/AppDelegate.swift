@@ -14,9 +14,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var scanning = false
     private var pendingRescan = false
     private var checkingRates = false
+    /// Reopen requests that arrive before launch is done are dropped: launch
+    /// decides which window to show.
+    private var launched = false
     private(set) lazy var settingsModel = SettingsModel(hotKeys: hotKeys)
     private(set) lazy var settings = SettingsWindow(model: settingsModel)
-    private(set) lazy var onboarding = OnboardingWindow(settings: settingsModel) { [weak self] in self?.launcher.show() }
+    /// Made on first use, so nothing is built for people who never see it.
+    private var onboardingWindow: OnboardingWindow?
+    var onboarding: OnboardingWindow {
+        if let onboardingWindow { return onboardingWindow }
+        let window = OnboardingWindow(settings: settingsModel) { [weak self] in self?.launcher.show() }
+        onboardingWindow = window
+        return window
+    }
     private(set) lazy var hotKeys = HotKeys { [weak self] in self?.launcher.toggle() }
     private(set) lazy var menuBar = MenuBarController(
         hotKeys: hotKeys, showLauncher: { [weak self] in self?.launcher.show() },
@@ -75,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 openSettings()
             }
         }
+        launched = true
         #if ASH_DEV
         Automation.runIfRequested(self)
         #endif
@@ -83,13 +94,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) { usageFile.flushNow() }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        openSettings()
+        if launched { openSettings() }
         return false
     }
 
+    /// While the first-run window is open it stands in for Settings: it has
+    /// the same controls, and two such windows on top of each other confuse.
+    /// That holds until "Open Ash" or closing, even while Ash is hidden.
     func openSettings() {
         launcher.hide()
-        settings.show()
+        if let onboarding = onboardingWindow, onboarding.isOpen {
+            NSApp.activate()
+            onboarding.window.makeKeyAndOrderFront(nil)
+        } else {
+            settings.show()
+        }
     }
 
     private func quitOtherCopies() {

@@ -7,10 +7,6 @@ struct SettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             ShortcutPicker(settings: model, alignment: .leading)
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Commands").font(.headline)
-                PermissionRows(settings: model)
-            }
             LoginToggle(settings: model)
         }
         .padding(24)

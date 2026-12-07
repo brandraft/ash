@@ -74,9 +74,8 @@ let expectations: [(String, String)] = [
     ("applications", "Applications"), ("downloads", "Downloads"), ("dow", "Downloads"), ("docu", "Documents"),
     ("utilities", "Utilities"), ("icloud", "iCloud Drive"), ("pictures", "Pictures"), ("desktop", "Desktop"),
     // Commands, by name or the word people use
-    ("lock", "Lock Screen"), ("lock screen", "Lock Screen"), ("sleep", "Sleep"), ("restart", "Restart"),
-    ("reboot", "Restart"), ("shut down", "Shut Down"), ("shutdown", "Shut Down"), ("log out", "Log Out"),
-    ("empty trash", "Empty Trash"), ("dark mode", "Toggle Dark Mode"), ("light mode", "Toggle Dark Mode"),
+    ("lock", "Lock Screen"), ("lock screen", "Lock Screen"), ("sleep", "Sleep"),
+    ("dark mode", "Toggle Dark Mode"), ("light mode", "Toggle Dark Mode"),
 ]
 
 @Suite struct RankingTests {
@@ -114,7 +113,7 @@ let expectations: [(String, String)] = [
             Ranker.rank(q, in: index, usage: Usage(), limit: 50).filter(\.isCommand).map(\.name)
         }
         for letter in "abcdefghijklmnopqrstuvwxyz" { #expect(commands(String(letter)).isEmpty, "\(letter)") }
-        for loose in ["slep", "lck", "rstrt", "trsh", "eep", "ock", "sl", "lo", "re", "da"] { #expect(commands(loose).isEmpty, "\(loose)") }
+        for loose in ["slep", "lck", "drk", "tgl", "eep", "ock", "sl", "lo", "dk", "da"] { #expect(commands(loose).isEmpty, "\(loose)") }
         // Running Sleep once credits every prefix of "sleep"; two letters still never reach it.
         var usage = Usage()
         usage.record("command:sleep", query: "sleep")

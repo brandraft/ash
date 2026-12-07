@@ -24,7 +24,5 @@ xcrun actool icon/Ash.icon --compile "$app/Contents/Resources" --app-icon Ash --
 # A real identity gets a secure timestamp, which notarization requires.
 ts=--timestamp=none
 [ -n "${ASH_SIGN_IDENTITY:-}" ] && ts=--timestamp
-# The entitlement lets Empty Trash, Restart, Shut Down and Log Out send Apple
-# events; macOS still asks the person before the first one goes through.
-codesign --force --options runtime "$ts" --entitlements Resources/Ash.entitlements --sign "${ASH_SIGN_IDENTITY:--}" "$app"
+codesign --force --options runtime "$ts" --sign "${ASH_SIGN_IDENTITY:--}" "$app"
 echo "built $app ($(du -sh "$app" | cut -f1))"

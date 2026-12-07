@@ -6,6 +6,8 @@ import SwiftUI
 @MainActor
 final class OnboardingWindow: NSObject, NSWindowDelegate {
     let window: NSWindow
+    /// From `show()` until "Open Ash" or closing, hidden or not.
+    private(set) var isOpen = false
     private let settings: SettingsModel
     private let onOpen: () -> Void
 
@@ -24,6 +26,7 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
     }
 
     func show(page: OnboardingView.Page = .welcome) {
+        isOpen = true
         settings.refresh()
         window.contentViewController = NSHostingController(rootView: OnboardingView(
             settings: settings, page: page) { [weak self] in self?.finish() })
@@ -34,14 +37,22 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
     }
 
     private func finish() {
+        isOpen = false
         window.orderOut(nil)
-        // Called from a SwiftUI button: let its action finish before the views go.
-        DispatchQueue.main.async { [weak self] in self?.window.contentViewController = nil }
+        // Called from a SwiftUI button: let its action finish before the views
+        // go, unless the window was shown again in between.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.isOpen else { return }
+            self.window.contentViewController = nil
+        }
         onOpen()
     }
 
     func windowDidBecomeKey(_ notification: Notification) { settings.refresh() }
 
     /// Closed for good after the first run: let the SwiftUI views go.
-    func windowWillClose(_ notification: Notification) { window.contentViewController = nil }
+    func windowWillClose(_ notification: Notification) {
+        isOpen = false
+        window.contentViewController = nil
+    }
 }
