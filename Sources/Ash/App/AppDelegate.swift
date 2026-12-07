@@ -100,9 +100,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// While the first-run window is open it stands in for Settings: it has
     /// the same controls, and two such windows on top of each other confuse.
+    /// It keeps its content until "Open Ash" or closing, even while Ash is hidden.
     func openSettings() {
         launcher.hide()
-        if let onboarding = onboardingWindow, onboarding.window.isVisible {
+        if let onboarding = onboardingWindow, onboarding.window.contentViewController != nil {
             NSApp.activate()
             onboarding.window.makeKeyAndOrderFront(nil)
         } else {

@@ -292,7 +292,14 @@ enum Automation {
             check("reopening during the first run keeps it in front",
                   app.onboarding.window.isVisible && NSApp.orderedWindows.first === app.onboarding.window)
             check("reopening during the first run opens no Settings", !app.settings.window.isVisible)
-            app.onboarding.window.orderOut(nil)
+            // Hidden, Ash still has the first run open: Settings must not appear over it.
+            NSApp.hide(nil)
+            try? await Task.sleep(for: .milliseconds(300))
+            _ = app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+            try? await Task.sleep(for: .milliseconds(300))
+            check("reopening while hidden during the first run opens no Settings",
+                  !app.settings.window.isVisible && app.onboarding.window.isVisible)
+            app.onboarding.window.close()
             _ = app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
             try? await Task.sleep(for: .milliseconds(300))
             check("reopening afterwards shows Settings", app.settings.window.isVisible)
