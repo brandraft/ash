@@ -330,6 +330,7 @@ enum Automation {
             // behind the front app.
             NSApp.deactivate()
             try? await Task.sleep(for: .milliseconds(300))
+            check("setup: Ash is not active", !NSApp.isActive)
             launcher.show()
             await type("s")
             await press(",", 43, .command)
@@ -424,7 +425,8 @@ enum Automation {
             app.settings.show()
             try? await Task.sleep(for: .milliseconds(400))
             await send("\u{1b}", 53, to: app.settings.window)
-            check("Esc closes Settings with the steps showing", !app.settings.window.isVisible)
+            check("Esc closes Settings with the steps showing and lets its views go",
+                  !app.settings.window.isVisible && app.settings.window.contentViewController == nil)
             model.systemPrefs = free
             try? await Task.sleep(for: .milliseconds(1500))
             check("closed Settings stops checking Spotlight", model.spotlight)
@@ -435,7 +437,8 @@ enum Automation {
             try? await Task.sleep(for: .milliseconds(1500))
             check("the first run sees Spotlight let go within a second", !model.spotlight)
             await send("\u{1b}", 53, to: app.onboarding.window)
-            check("Esc closes the first run", !app.onboarding.window.isVisible && !app.onboarding.isOpen)
+            check("Esc closes the first run and lets its views go",
+                  !app.onboarding.window.isVisible && !app.onboarding.isOpen && app.onboarding.window.contentViewController == nil)
             model.systemPrefs = HotKey.systemPrefs
             app.settings.select(originalKey)
 
