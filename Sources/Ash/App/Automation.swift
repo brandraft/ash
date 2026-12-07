@@ -211,6 +211,16 @@ enum Automation {
             board.clearContents()
             await press("C", 8, [.command, .option, .capsLock])
             check("⌥⌘C works with Caps Lock on", board.string(forType: .string) == "/Applications")
+            launcher.show()
+            await type("applications")
+            acted = nil
+            let folderRow = launcher.resultList.convert(NSPoint(x: 40, y: Metrics.rowHeight / 2), to: nil)
+            if let click = NSEvent.mouseEvent(with: .leftMouseDown, location: folderRow, modifierFlags: [.option, .shift],
+                                              timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: launcher.panel.windowNumber,
+                                              context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                launcher.resultList.mouseDown(with: click)
+            }
+            check("⌥⇧-click does what ⌥⇧↩ does: nothing", acted == nil && launcher.isShown)
 
             launcher.show()
             await type("finder")

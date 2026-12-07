@@ -33,11 +33,12 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         content.addSubview(searchBar)
         content.addSubview(separator)
         list.onHover = { [weak self] in self?.select($0) }
-        // A click maps like Return: ⇧ opens as ⇧↩ does, and anything without
-        // an action beeps rather than open (and maybe run) the row.
+        // A click maps like Return: ⇧ alone opens as ⇧↩ does, and anything
+        // without an action beeps rather than open (and maybe run) the row.
         list.onClick = { [weak self] index, flags in
             self?.select(index)
-            if let action = ResultAction(returnWith: flags.subtracting(.shift)) { self?.perform(action) } else { NSSound.beep() }
+            let held = flags.intersection([.command, .option, .control, .shift])
+            if let action = ResultAction(returnWith: held == .shift ? [] : held) { self?.perform(action) } else { NSSound.beep() }
         }
         list.onPress = { [weak self] in self?.select($0); self?.perform() }
         content.addSubview(list)
