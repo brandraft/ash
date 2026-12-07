@@ -57,7 +57,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     /// An accessory app never shows its menu bar, but key equivalents still
     /// go through it: without Edit, ⌘V, ⌘C, ⌘X, ⌘A and ⌘Z do nothing in the
-    /// search field, and ⌘, opens Settings from the panel.
+    /// search field, ⌘, opens Settings from the panel, and ⌘W closes Settings.
     private func mainMenu() -> NSMenu {
         let edit = NSMenu(title: "Edit")
         let items: [(String, Selector, String, NSEvent.ModifierFlags)] = [
@@ -82,8 +82,13 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         app.addItem(settings)
         let appItem = NSMenuItem(title: "Ash", action: nil, keyEquivalent: "")
         appItem.submenu = app
+        let file = NSMenu(title: "File")
+        file.addItem(NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+        let fileItem = NSMenuItem(title: "File", action: nil, keyEquivalent: "")
+        fileItem.submenu = file
         let main = NSMenu()
         main.addItem(appItem)
+        main.addItem(fileItem)
         main.addItem(editItem)
         return main
     }

@@ -104,6 +104,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
     func toggle() { isShown ? hide() : show() }
 
     func show() {
+        if NSApp.keyWindow !== panel { keysWereInAsh = NSApp.keyWindow != nil }
         let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         store.frontmostBundleID = frontmost == Bundle.main.bundleIdentifier ? nil : frontmost
         let mouse = NSEvent.mouseLocation
@@ -128,8 +129,18 @@ final class LauncherController: NSObject, NSTextFieldDelegate, NSWindowDelegate 
         }
     }
 
+    /// Whether another Ash window had keys when the launcher took them.
+    private var keysWereInAsh = false
+
     func hide() {
+        // Keys go back where they were. Left alone, macOS hands them to an
+        // Ash panel that is open but behind the app the person was in, even
+        // with Ash inactive. Restored rather than cleared: ordering out
+        // resigns key, which calls hide() again before macOS picks a window.
+        let held = AshPanel.keyHeld
+        AshPanel.keyHeld = held || !keysWereInAsh
         panel.orderOut(nil)
+        AshPanel.keyHeld = held
         field.stringValue = ""
         store.reset()
         layoutRows()

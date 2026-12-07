@@ -363,28 +363,71 @@ enum Automation {
             app.settings.select(.optionSpace)
             check("back to ⌥Space", app.hotKeys.slot.active == .optionSpace && carbonCanRegister(.commandSpace) && !carbonCanRegister(.optionSpace))
 
-            // The ⌘Space guide: a page of its own in the first run, steps in
-            // Settings, both following Spotlight's shortcut as it changes.
-            check("choosing ⌘Space adds the Spotlight page, ⌥Space does not",
-                  OnboardingView.pages(for: .commandSpace) == [.welcome, .spotlight, .type]
-                  && OnboardingView.pages(for: .optionSpace) == [.welcome, .type])
+            // Keys to a given window, as `press` sends them to the launcher.
+            @MainActor func send(_ chars: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = [], to window: NSWindow) async {
+                for type in [NSEvent.EventType.keyDown, .keyUp] {
+                    if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                                                    windowNumber: window.windowNumber, context: nil, characters: chars,
+                                                    charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code) { NSApp.sendEvent(event) }
+                }
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+
+            // Closing the launcher gives keys back where they were: to Settings
+            // if the person was in it, never to Settings left open behind the
+            // app they moved on to.
+            app.settings.show()
+            try? await Task.sleep(for: .milliseconds(300))
+            launcher.show()
+            await press("\u{1b}", 53)
+            try? await Task.sleep(for: .milliseconds(300))
+            check("Esc in the launcher gives keys back to Settings", app.settings.window.isKeyWindow)
+            NSApp.deactivate()
+            try? await Task.sleep(for: .milliseconds(300))
+            launcher.show()
+            await press("\u{1b}", 53)
+            try? await Task.sleep(for: .milliseconds(300))
+            check("Esc in the launcher leaves keys alone when Settings is only open behind", !app.settings.window.isKeyWindow)
+            app.settings.show()
+            try? await Task.sleep(for: .milliseconds(300))
+            await send("w", 13, .command, to: app.settings.window)
+            check("⌘W closes Settings", !app.settings.window.isVisible)
+
+            // The ⌘Space guide: a page of its own in the first run when
+            // Spotlight uses the shortcut, steps in Settings, both following
+            // Spotlight's shortcut as it changes, and only while on screen.
+            check("the Spotlight page comes only when Spotlight uses the shortcut",
+                  OnboardingView.pages(spotlight: true) == [.welcome, .spotlight, .type]
+                  && OnboardingView.pages(spotlight: false) == [.welcome, .type])
             let model = app.settingsModel
-            model.systemPrefs = { nil } // As on a new Mac: Spotlight has ⌘Space.
+            let held: () -> [String: Any]? = { nil } // As on a new Mac: Spotlight has ⌘Space.
+            let free: () -> [String: Any]? = { ["64": ["enabled": false]] } // Turned off in System Settings.
+            model.systemPrefs = held
             app.settings.select(.commandSpace)
             check("Settings sees Spotlight holding ⌘Space", model.spotlight)
             app.settings.show()
             try? await Task.sleep(for: .milliseconds(400))
             let tall = app.settings.window.frame.height
+            model.systemPrefs = free
+            try? await Task.sleep(for: .milliseconds(1500))
+            check("Settings sees Spotlight let go within a second", !model.spotlight)
+            check("Settings drops the steps and fits again", app.settings.window.frame.height < tall - 40)
+            model.systemPrefs = held
+            app.settings.show()
+            try? await Task.sleep(for: .milliseconds(400))
+            app.settings.window.close()
+            model.systemPrefs = free
+            try? await Task.sleep(for: .milliseconds(1500))
+            check("closed Settings stops checking Spotlight", model.spotlight)
+            model.systemPrefs = held
             app.onboarding.show(page: .spotlight)
             try? await Task.sleep(for: .milliseconds(400))
-            model.systemPrefs = { ["64": ["enabled": false]] } // Turned off in System Settings.
+            model.systemPrefs = free
             try? await Task.sleep(for: .milliseconds(1500))
-            check("the guide sees Spotlight let go within a second", !model.spotlight)
+            check("the first run sees Spotlight let go within a second", !model.spotlight)
             app.onboarding.window.close()
-            check("Settings drops the steps and fits again", app.settings.window.frame.height < tall - 40)
             model.systemPrefs = HotKey.systemPrefs
             app.settings.select(originalKey)
-            app.settings.window.orderOut(nil)
 
             if let saved { board.clearContents(); board.setString(saved, forType: .string) }
             print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")

@@ -5,7 +5,7 @@ import SwiftUI
 /// the page asked for and costs nothing while closed.
 @MainActor
 final class OnboardingWindow: NSObject, NSWindowDelegate {
-    let window: NSWindow
+    let window = AshPanel(size: NSSize(width: 560, height: 470), style: .fullSizeContentView)
     /// From `show()` until "Open Ash" or closing, hidden or not.
     private(set) var isOpen = false
     private let settings: SettingsModel
@@ -14,15 +14,11 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
     init(settings: SettingsModel, onOpen: @escaping () -> Void) {
         self.settings = settings
         self.onOpen = onOpen
-        window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 470),
-                         styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: true)
-        window.hidesOnDeactivate = false
+        super.init()
         window.title = "Welcome to Ash"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
-        window.isReleasedWhenClosed = false
-        super.init()
         window.delegate = self
     }
 

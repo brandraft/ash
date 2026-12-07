@@ -15,7 +15,7 @@ final class SettingsModel {
     private(set) var loginEnabled = false
     private(set) var needsApproval = false
     /// Where Spotlight's shortcut is read from; the self-test swaps it.
-    var systemPrefs: () -> [String: Any]? = HotKey.systemPrefs
+    @ObservationIgnored var systemPrefs: () -> [String: Any]? = HotKey.systemPrefs
 
     init(hotKeys: HotKeys) { self.hotKeys = hotKeys }
 
@@ -58,8 +58,9 @@ final class SettingsModel {
         refresh()
     }
 
-    func openKeyboardShortcuts() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Spotlight") {
+    /// No link reaches the Keyboard Shortcuts sheet, so the steps say the rest.
+    func openKeyboardSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") {
             NSWorkspace.shared.open(url)
         }
     }
