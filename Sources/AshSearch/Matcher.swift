@@ -38,17 +38,21 @@ public enum Matcher {
                 }
             }
             var best: Double?
-            for start in starts where s[start] == first {
-                var i = start, adjacent = 0, last = -2, matched = 0
-                for b in q {
-                    while i < s.count && s[i] != b { i += 1 }
-                    guard i < s.count else { break }
-                    if last + 1 == i { adjacent += 1 }
-                    last = i
-                    i += 1
-                    matched += 1
+            if hasNonASCII {
+                best = scalarSubsequence(q, s, starts)
+            } else {
+                for start in starts where s[start] == first {
+                    var i = start, adjacent = 0, last = -2, matched = 0
+                    for b in q {
+                        while i < s.count && s[i] != b { i += 1 }
+                        guard i < s.count else { break }
+                        if last + 1 == i { adjacent += 1 }
+                        last = i
+                        i += 1
+                        matched += 1
+                    }
+                    if matched == q.count { best = max(best ?? 0, Double(adjacent) / Double(max(1, q.count - 1))) }
                 }
-                if matched == q.count { best = max(best ?? 0, Double(adjacent) / Double(max(1, q.count - 1))) }
             }
             if let best { return Match(tier: .subsequence, quality: best) }
         }
@@ -60,6 +64,31 @@ public enum Matcher {
         }
         guard let best else { return nil }
         return Match(tier: .typo, quality: (1.1 - best) * 0.7 + 0.3 * min(1, Double(q.count) / Double(s.count)))
+    }
+
+    /// The subsequence match for names and queries outside ASCII. It matches
+    /// whole characters, so 设 cannot match 访达 by sharing UTF-8 bytes.
+    private static func scalarSubsequence(_ q: [UInt8], _ s: UnsafeBufferPointer<UInt8>, _ starts: WordStarts) -> Double? {
+        func width(_ lead: UInt8) -> Int { lead < 0xC0 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4 }
+        let characters = q.reduce(0) { $1 & 0xC0 == 0x80 ? $0 : $0 + 1 }
+        var best: Double?
+        for start in starts where s[start] == q[0] {
+            var i = start, j = 0, adjacent = 0, end = -1
+            while j < q.count {
+                let n = width(q[j])
+                guard j + n <= q.count else { return best }
+                // A lead byte never appears inside another character, so a
+                // match that starts on one is a whole character.
+                while i + n <= s.count && !s[i..<i + n].elementsEqual(q[j..<j + n]) { i += 1 }
+                guard i + n <= s.count, !(j == 0 && i != start) else { break }
+                if end == i { adjacent += 1 }
+                i += n
+                end = i
+                j += n
+            }
+            if j == q.count { best = max(best ?? 0, Double(adjacent) / Double(max(1, characters - 1))) }
+        }
+        return best
     }
 
     /// Bounded prefix splits. The iterator is copied on the stack. Each recursive

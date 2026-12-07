@@ -169,15 +169,167 @@ enum Automation {
             check("open records the query", store.usage.picked(pick.id, for: "sample") > 0)
             check("open records the skipped top result", store.usage.preference(top.id, key: "sample", decay: 1) < 0)
             check("open records the frontmost app", store.usage.transitionScore(from: "org.example.editor", to: pick.id) > 0)
+            store.index = index
+            store.usage = Usage()
+            launcher.show()
+
+            // Folders, commands, keywords and the actions on a result, with
+            // the real catalog. Hooks stand in for Finder and the commands.
+            @MainActor func topItem() -> Launchable? { if case .open(let item) = store.results.first { item } else { nil } }
+            var acted: (action: ResultAction, item: ResultItem)?
+            launcher.onAction = { acted = ($0, $1) }
+            opened = nil
+            launcher.onOpen = { opened = $0 }
+            @MainActor func flags(_ flags: NSEvent.ModifierFlags) {
+                if let event = NSEvent.keyEvent(with: .flagsChanged, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                                                windowNumber: launcher.panel.windowNumber, context: nil, characters: "",
+                                                charactersIgnoringModifiers: "", isARepeat: false, keyCode: 58) {
+                    NSApp.sendEvent(event)
+                } else { failures += 1 }
+            }
+
+            await type("applications")
+            check("applications finds the Applications folder", topItem()?.id == "/Applications" && topItem()?.kind == .folder)
+            flags(.option)
+            check("holding ⌥ tells the list", launcher.resultList.modifiers == .option)
+            check("the label says Show in Finder", ResultAction.label(for: store.results[0], flags: .option) == "Show in Finder  ⌥↩")
+            flags([])
+            check("letting go tells the list", launcher.resultList.modifiers.isEmpty)
+            await press("\r", 36, .option)
+            if case .open(let item) = acted?.item {
+                check("⌥↩ shows the folder in Finder", acted?.action == .reveal && item.id == "/Applications" && !launcher.isShown)
+            } else { check("⌥↩ shows the folder in Finder", false) }
+
+            launcher.show()
+            await type("applications")
+            board.clearContents()
+            acted = nil
+            await press("c", 8, [.command, .option])
+            check("⌥⌘C copies the path", board.string(forType: .string) == "/Applications" && acted?.action == .copyPath && !launcher.isShown)
+            launcher.show()
+            await type("applications")
+            board.clearContents()
+            await press("C", 8, [.command, .option, .capsLock])
+            check("⌥⌘C works with Caps Lock on", board.string(forType: .string) == "/Applications")
+            launcher.show()
+            await type("applications")
+            acted = nil
+            let folderRow = launcher.resultList.convert(NSPoint(x: 40, y: Metrics.rowHeight / 2), to: nil)
+            if let click = NSEvent.mouseEvent(with: .leftMouseDown, location: folderRow, modifierFlags: [.option, .shift],
+                                              timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: launcher.panel.windowNumber,
+                                              context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                launcher.resultList.mouseDown(with: click)
+            }
+            check("⌥⇧-click does what ⌥⇧↩ does: nothing", acted == nil && launcher.isShown)
+
+            launcher.show()
+            await type("finder")
+            acted = nil
+            await press("\r", 36, .control)
+            check("⌃↩ quits a running app", acted?.action == .quit && !launcher.isShown)
+            if case .open(let item) = acted?.item { check("⌃↩ picks Finder", item.name == "Finder") } else { check("⌃↩ picks Finder", false) }
+            launcher.show()
+            await type("finder")
+            acted = nil
+            await press("\r", 36, [.control, .option])
+            check("⌃⌥↩ force quits", acted?.action == .forceQuit)
+            launcher.show()
+            await type("chess")
+            acted = nil
+            let chessRunning = topItem().map { !ResultAction.running(.open($0)).isEmpty } ?? true
+            await press("\r", 36, .control)
+            check("⌃↩ on an app that is not running does nothing", chessRunning || (acted == nil && launcher.isShown))
+            await press("\r", 36, [.shift, .option, .control])
+            check("an unknown combination does nothing", acted == nil && launcher.isShown)
+
+            for letter in "abcdefghijklmnopqrstuvwxyz" {
+                await type(String(letter))
+                if store.results.contains(where: { if case .open(let item) = $0 { item.isCommand } else { false } }) {
+                    check("\(letter) offers no command", false)
+                }
+            }
+            await type("lock")
+            check("lock offers Lock Screen", topItem()?.kind == .command(.lockScreen))
+            // A command has no ⌥, ⌃ or ⌃⌥ action, and must not run instead.
+            for held: NSEvent.ModifierFlags in [.option, .control, [.control, .option]] {
+                opened = nil
+                acted = nil
+                await press("\r", 36, held)
+                check("a modified Return on a command does nothing", opened == nil && acted == nil && launcher.isShown)
+            }
+            // ⌃-click is the Mac's secondary click, not Quit.
+            let rowCenter = launcher.resultList.convert(NSPoint(x: 40, y: Metrics.rowHeight / 2), to: nil)
+            if let click = NSEvent.mouseEvent(with: .leftMouseDown, location: rowCenter, modifierFlags: .control,
+                                              timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: launcher.panel.windowNumber,
+                                              context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                launcher.resultList.mouseDown(with: click)
+            }
+            check("⌃-click on a row does nothing", opened == nil && acted == nil && launcher.isShown)
+            for held: NSEvent.ModifierFlags in [.command, [.option, .shift]] {
+                if let click = NSEvent.mouseEvent(with: .leftMouseDown, location: rowCenter, modifierFlags: held,
+                                                  timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: launcher.panel.windowNumber,
+                                                  context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                    launcher.resultList.mouseDown(with: click)
+                }
+                check("a modified click without an action does nothing", opened == nil && acted == nil && launcher.isShown)
+            }
+            await press("\r", 36)
+            check("↩ runs the command", opened == .open(SystemCommand.lockScreen.launchable) && !launcher.isShown)
+            launcher.show()
+            await type("gh ash")
+            if case .webSearch(let query, let engine) = store.results.first {
+                check("gh ash searches GitHub", query == "ash" && engine.name == "GitHub")
+            } else { check("gh ash searches GitHub", false) }
+
+            // Assistive apps see each row and can press it.
+            await type("s")
+            let rows = launcher.resultList.accessibilityChildren() ?? []
+            check("each row is an accessibility element", rows.count == store.results.count && rows.count > 1)
+            check("the selected row is reported", (launcher.resultList.accessibilitySelectedChildren()?.first as AnyObject?) === (rows.first as AnyObject?))
+            let second = store.results[1]
+            opened = nil
+            _ = (rows[1] as? NSAccessibilityElement)?.accessibilityPerformPress()
+            check("pressing a row opens it", opened == second && !launcher.isShown)
+            launcher.show()
+            await type("lock")
+            opened = nil
+            let stalePress = (rows[1] as? NSAccessibilityElement)?.accessibilityPerformPress()
+            check("a row from earlier results presses nothing", stalePress == false && opened == nil && launcher.isShown)
+            await type("")
+            check("no results, no list element", !launcher.resultList.isAccessibilityElement())
+
+            launcher.onAction = nil
             store.usage = originalUsage
             store.onUse = persist
-            store.index = index
             launcher.show()
 
             // Digits from other scripts used to crash the address check.
             await type("١.١.١.١")
             check("Arabic-Indic digits do not crash", launcher.isShown && launcher.store.results.last == .webSearch("١.١.١.١", .google))
             launcher.onOpen = nil
+
+            // An alert hides Ash when it closes; the shortcut must still open it.
+            launcher.hide()
+            NSApp.activate()
+            NSApp.hide(nil)
+            try? await Task.sleep(for: .milliseconds(300))
+            launcher.show()
+            try? await Task.sleep(for: .milliseconds(300))
+            check("Ash opens after it was hidden", !NSApp.isHidden && launcher.panel.isVisible && launcher.panel.isKeyWindow)
+            launcher.hide()
+
+            // "Open Ash" on the last first-run page closes it and opens Ash.
+            app.onboarding.show(page: .setup)
+            try? await Task.sleep(for: .milliseconds(500))
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                windowNumber: app.onboarding.window.windowNumber, context: nil, characters: "\r",
+                                                charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) { NSApp.sendEvent(event) }
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            check("Open Ash closes the first-run window and opens Ash",
+                  !app.onboarding.window.isVisible && app.onboarding.window.contentViewController == nil && launcher.isShown)
+            launcher.hide()
 
             // One shortcut at a time.
             let originalKey = HotKey.saved()
@@ -336,28 +488,44 @@ enum Automation {
     static func snapshot(_ app: AppDelegate, dir: URL) {
         let launcher = app.launcher
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var backdrop: NSView?
         if let root = launcher.panel.contentView {
-            let backdrop = NSView(frame: root.bounds)
-            backdrop.wantsLayer = true
+            let view = NSView(frame: root.bounds)
+            backdrop = view
+            view.wantsLayer = true
             let gradient = CAGradientLayer()
             gradient.frame = root.bounds
             gradient.startPoint = CGPoint(x: 0, y: 0)
             gradient.endPoint = CGPoint(x: 1, y: 1)
             gradient.colors = [NSColor.systemIndigo, .systemPurple, .systemPink, .systemOrange].map(\.cgColor)
-            backdrop.layer?.addSublayer(gradient)
-            root.addSubview(backdrop, positioned: .below, relativeTo: nil)
+            view.layer?.addSublayer(gradient)
+            root.addSubview(view, positioned: .below, relativeTo: nil)
         }
         let queries = [("empty", ""), ("apps", "s"), ("initials", "actmon"), ("calculation", "100 usd to eur"),
                        ("conversion", "72f to c"), ("url", "github.com"), ("settings", "blue"), ("search", "weather in lisbon"),
                        ("star", "8*9"), ("times-x", "8x9"), ("equals", "8*9="), ("thousands", "1 000 * 3"), ("implicit", "2(3+4)"),
-                       ("modulo", "10 % 3"), ("arabic-ip", "١.١.١.١"), ("gcd-nan", "gcd(1, NaN)")]
+                       ("modulo", "10 % 3"), ("arabic-ip", "١.١.١.١"), ("gcd-nan", "gcd(1, NaN)"),
+                       ("folder", "applications"), ("reveal", "applications"), ("quit", "finder"), ("command", "lock"),
+                       ("keyword", "gh ash"), ("shadow-list", "s"), ("shadow-reopen", "")]
+        let held: [String: NSEvent.ModifierFlags] = ["reveal": .option, "quit": .control]
         var remaining = queries.flatMap { q in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)].map { (q.0, q.1, $0.0, $0.1) } }[...]
         func next() {
             guard let (name, query, theme, appearance) = remaining.popFirst() else { return windows() }
             launcher.panel.appearance = NSAppearance(named: appearance)
+            // Without the backdrop the window is clear below the glass, so
+            // the picture shows the shadow the window server draws.
+            backdrop?.isHidden = name.hasPrefix("shadow")
+            if name == "shadow-reopen" {
+                // A tall list, closed, then opened empty: the shadow must fit the empty panel.
+                launcher.show()
+                launcher.field.stringValue = "s"
+                launcher.refresh()
+                launcher.hide()
+            }
             launcher.show()
             launcher.field.stringValue = query
             launcher.refresh()
+            launcher.resultList.modifiers = held[name] ?? []
             launcher.field.currentEditor()?.selectedRange = NSRange(location: query.utf16.count, length: 0)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                 if let image = capture(launcher.panel), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
@@ -368,21 +536,24 @@ enum Automation {
                 next()
             }
         }
-        /// Settings as the welcome and as Settings, then the menu bar glyph.
+        /// Each onboarding page, then Settings, then the menu bar glyph.
         func windows() {
             launcher.hide()
-            var shots = [("welcome", true), ("preferences", false)].flatMap { w in
+            let pages: [(String, OnboardingView.Page?)] = OnboardingView.Page.allCases.map { ("onboarding-\($0.rawValue + 1)", $0) }
+                + [("preferences", nil)]
+            var shots = pages.flatMap { w in
                 [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)].map { (w.0, w.1, $0.0, $0.1) }
             }[...]
             func shoot() {
-                guard let (name, welcome, theme, appearance) = shots.popFirst() else { return glyph() }
-                app.settings.window.appearance = NSAppearance(named: appearance)
-                app.settings.show(welcome: welcome)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                    if let image = capture(app.settings.window), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
+                guard let (name, page, theme, appearance) = shots.popFirst() else { return glyph() }
+                let window = page == nil ? app.settings.window : app.onboarding.window
+                window.appearance = NSAppearance(named: appearance)
+                if let page { app.onboarding.show(page: page) } else { app.settings.show() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    if let image = capture(window), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
                         try? png.write(to: dir.appendingPathComponent("\(name)-\(theme).png"))
                     }
-                    app.settings.window.orderOut(nil)
+                    window.orderOut(nil)
                     shoot()
                 }
             }

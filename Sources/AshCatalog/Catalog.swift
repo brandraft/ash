@@ -91,6 +91,33 @@ public enum Catalog {
         }
     }
 
+    /// The folders people open by name. Only the folders themselves are read
+    /// (their names and icons), never what is inside. macOS checks its privacy
+    /// settings for them but never asks the person.
+    public static func places(home: String? = nil) -> [Launchable] {
+        let home = home ?? Self.home
+        let cloud = home + "/Library/Mobile Documents/com~apple~CloudDocs"
+        let paths = [home, home + "/Desktop", home + "/Documents", home + "/Downloads", "/Applications",
+                     "/Applications/Utilities", home + "/Library", home + "/Movies", home + "/Music",
+                     home + "/Pictures", home + "/Public", cloud]
+        return paths.compactMap { path in
+            guard isDirectory(path) else { return nil }
+            let url = URL(fileURLWithPath: path, isDirectory: true)
+            let shown = FileManager.default.displayName(atPath: path)
+            let english = url.lastPathComponent
+            let name: String, aliases: [String]
+            switch path {
+            case home: (name, aliases) = ("Home", [shown])
+            case cloud:
+                // Finder names the folder; without Finder's name, use the English one.
+                let cloudName = shown == english ? "iCloud Drive" : shown
+                (name, aliases) = (cloudName, cloudName == "iCloud Drive" ? ["iCloud"] : ["iCloud Drive", "iCloud"])
+            default: (name, aliases) = (shown, shown == english ? [] : [english])
+            }
+            return Launchable(id: path, name: name, aliases: aliases, kind: .folder, url: url)
+        }
+    }
+
     public static func settingsPanes() -> [Launchable] {
         settingsPanes(in: "/System/Library/ExtensionKit/Extensions")
     }

@@ -22,7 +22,7 @@ System Information, System Settings, Tailscale, Telegram, Terminal, TextEdit, Ti
 Visual Studio Code, Voice Memos, VoiceOver Utility, Weather, WhatsApp, Xcode, Zed, zoom.us
 """
 
-let paneNames = "Wi-Fi, Bluetooth, Network, Displays, Keyboard, Sound, Battery, Spotlight, Wallpaper, Desktop & Dock, Date & Time, Privacy & Security"
+let paneNames = "Wi-Fi, Bluetooth, Network, Displays, Keyboard, Sound, Battery, Spotlight, Wallpaper, Desktop & Dock, Date & Time, Privacy & Security, Lock Screen"
 
 func fixtureIndex() -> SearchIndex {
     func split(_ s: String) -> [String] {
@@ -36,8 +36,15 @@ func fixtureIndex() -> SearchIndex {
     items += split(paneNames).map { name in
         Launchable(id: "pane:\(name)", name: name, kind: .settingsPane, url: URL(string: "x-apple.systempreferences:\(name)")!)
     }
+    items += split(folderNames).map { name in
+        Launchable(id: "/Users/me/\(name)", name: name, kind: .folder, url: URL(fileURLWithPath: "/Users/me/\(name)"))
+    }
+    items += SystemCommand.allCases.map(\.launchable)
     return SearchIndex(items)
 }
+
+/// The folders `Catalog.places` lists, as a Mac in English names them.
+let folderNames = "Home, Desktop, Documents, Downloads, Applications, Utilities, Library, Movies, Music, Pictures, Public, iCloud Drive"
 
 /// What a person types → what they expect on top, with no usage history.
 let expectations: [(String, String)] = [
@@ -63,6 +70,13 @@ let expectations: [(String, String)] = [
     ("ghosty", "Ghostty"), ("calandar", "Calendar"),
     // Case and accents
     ("SAFARI", "Safari"), ("facetime", "FaceTime"), ("itERM", "iTerm"),
+    // Folders
+    ("applications", "Applications"), ("downloads", "Downloads"), ("dow", "Downloads"), ("docu", "Documents"),
+    ("utilities", "Utilities"), ("icloud", "iCloud Drive"), ("pictures", "Pictures"), ("desktop", "Desktop"),
+    // Commands, by name or the word people use
+    ("lock", "Lock Screen"), ("lock screen", "Lock Screen"), ("sleep", "Sleep"), ("restart", "Restart"),
+    ("reboot", "Restart"), ("shut down", "Shut Down"), ("shutdown", "Shut Down"), ("log out", "Log Out"),
+    ("empty trash", "Empty Trash"), ("dark mode", "Toggle Dark Mode"), ("light mode", "Toggle Dark Mode"),
 ]
 
 @Suite struct RankingTests {
@@ -77,6 +91,35 @@ let expectations: [(String, String)] = [
     func topResult(query: String, expected: String) {
         let top = Ranker.rank(query, in: index, usage: Usage()).first?.name
         #expect(top == expected, "\(query) → \(top ?? "nothing")")
+    }
+
+    /// "Music" and "Home" are apps and folders; the app comes first.
+    @Test func appsBeatFoldersWithTheSameName() {
+        for name in ["music", "home"] {
+            let results = Ranker.rank(name, in: index, usage: Usage())
+            #expect(results.first?.kind == .app, "\(name) → \(results.first.map { "\($0.kind)" } ?? "nothing")")
+            #expect(results.dropFirst().first?.kind == .folder)
+        }
+    }
+
+    /// The command and the pane share a name; the command comes first.
+    @Test func lockScreenCommandBeforeThePane() {
+        let kinds = Ranker.rank("lock", in: index, usage: Usage()).prefix(2).map(\.kind)
+        #expect(kinds == [.command(.lockScreen), .settingsPane])
+    }
+
+    /// Commands act at once, so a stray key or a loose match never offers one.
+    @Test func commandsNeedADeliberateQuery() {
+        func commands(_ q: String) -> [String] {
+            Ranker.rank(q, in: index, usage: Usage(), limit: 50).filter(\.isCommand).map(\.name)
+        }
+        for letter in "abcdefghijklmnopqrstuvwxyz" { #expect(commands(String(letter)).isEmpty, "\(letter)") }
+        for loose in ["slep", "lck", "rstrt", "trsh", "eep", "ock", "sl", "lo", "re", "da"] { #expect(commands(loose).isEmpty, "\(loose)") }
+        // Running Sleep once credits every prefix of "sleep"; two letters still never reach it.
+        var usage = Usage()
+        usage.record("command:sleep", query: "sleep")
+        #expect(Ranker.rank("sl", in: index, usage: usage).first?.name == "Slack")
+        #expect(Ranker.rank("sle", in: index, usage: usage).first?.name == "Sleep")
     }
 
     @Test func noisyQueriesDoNotMatchEverything() {

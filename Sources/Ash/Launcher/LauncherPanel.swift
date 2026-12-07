@@ -45,16 +45,49 @@ final class LauncherPanel: NSPanel {
     #endif
 
     var onCommandReturn: (() -> Void)?
+    var onCopyPath: (() -> Void)?
+    var onReturn: ((ResultAction) -> Void)?
+    var onModifiersChanged: ((NSEvent.ModifierFlags) -> Void)?
 
-    /// ⌘↩ never reaches the text field as a newline, so catch it here.
+    private static func isReturn(_ event: NSEvent) -> Bool {
+        event.keyCode == 36 || event.keyCode == 76 // Return, keypad Enter
+    }
+
+    /// Keypad Enter also carries .numericPad, so compare modifier keys only.
+    private static func modifiers(_ event: NSEvent) -> NSEvent.ModifierFlags {
+        event.modifierFlags.intersection([.command, .shift, .option, .control])
+    }
+
+    /// ⌘↩ and ⌥⌘C never reach the text field, so catch them here.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let isReturn = event.keyCode == 36 || event.keyCode == 76 // Return, keypad Enter
-        // Keypad Enter also carries .numericPad, so compare modifier keys only.
-        if isReturn, event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command {
+        if Self.isReturn(event), Self.modifiers(event) == .command {
             onCommandReturn?()
             return true
         }
+        // The C key by position too, for layouts whose letter there is not Latin.
+        let letter = event.charactersIgnoringModifiers?.lowercased()
+        if letter == "c" || event.keyCode == 8 && letter?.first?.isASCII == false, Self.modifiers(event) == [.command, .option] {
+            onCopyPath?()
+            return true
+        }
         return super.performKeyEquivalent(with: event)
+    }
+
+    /// The field editor turns ⌥↩ and ⌃↩ into different commands, or none.
+    /// Every Return with ⌥ or ⌃ is taken here instead, before it gets there.
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .keyDown where Self.isReturn(event) && !Self.modifiers(event).isDisjoint(with: [.option, .control])
+                && !Self.modifiers(event).contains(.command):
+            if let action = ResultAction(returnWith: Self.modifiers(event)) { onReturn?(action) } else { NSSound.beep() }
+        case .flagsChanged, .keyDown:
+            // A key press also says which modifiers are down, in case their
+            // change reached another app (⌥ let go right after ⌥Space).
+            onModifiersChanged?(Self.modifiers(event))
+            super.sendEvent(event)
+        default:
+            super.sendEvent(event)
+        }
     }
 }
 

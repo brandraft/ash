@@ -64,6 +64,9 @@ let timingAsserted = ProcessInfo.processInfo.environment["CI"] == nil
         #expect(calc.evaluate("2 +") == nil)
         #expect(calc.evaluate("$11 to eur") == "10.00 €")
         #expect(calc.evaluate("100 + 20%") == "120")
+        // Rounding noise becomes 0, a tiny true value does not.
+        #expect(calc.evaluate("sin(pi)") == "0")
+        #expect(calc.evaluate("sin(1e-20)").map { $0 != "0" } == true)
     }
 
     @Test func evaluationIsFast() throws {
@@ -119,6 +122,38 @@ let timingAsserted = ProcessInfo.processInfo.environment["CI"] == nil
         }
     }
 
+    @Test func keywordPicksWhereToSearch() throws {
+        guard case .webSearch(let query, let engine) = rows("gh  ash ui").first else { Issue.record("no keyword row"); return }
+        #expect(query == "ash ui" && engine.name == "GitHub")
+        #expect(engine.url(for: query)?.absoluteString == "https://github.com/search?q=ash%20ui")
+        guard case .webSearch(_, let maps) = rows("Maps lisbon").first else { Issue.record("no keyword row"); return }
+        #expect(maps.url(for: "lisbon")?.absoluteString == "maps://?q=lisbon")
+        // Without a query, or with an unknown word, the only search is the usual one.
+        for text in ["gh", "gh ", "ghx ash", "ash gh"] {
+            #expect(rows(text).filter { if case .webSearch = $0 { true } else { false } } == [.webSearch(text.trimmingCharacters(in: .whitespaces), .google)])
+        }
+    }
+
+    /// An app the whole text names still opens on Return; other text searches.
+    @Test func appNamedByTheWholeTextBeatsAKeyword() {
+        let apps = ["GitHub Desktop", "YouTube Music", "Wikipedia Reader"].map {
+            Launchable(id: $0, name: $0, kind: .app, url: URL(filePath: "/\($0).app"))
+        }
+        let pane = Launchable(id: "pane:wallet", name: "Wallet & Apple Pay", kind: .settingsPane, url: URL(filePath: "/wallet"))
+        func rows(_ text: String) -> [ResultItem] {
+            Results.make(for: text, index: SearchIndex(apps + [pane]), usage: Usage(), engine: .google, calculate: { _ in nil })
+        }
+        #expect(rows("gh desktop").first == .open(apps[0]))
+        guard case .webSearch(let query, let engine) = rows("gh desktop").dropFirst().first else { Issue.record("no keyword row"); return }
+        #expect(query == "desktop" && engine.name == "GitHub")
+        #expect(rows("yt music").first == .open(apps[1]))
+        for text in ["gh ash", "yt lofi", "w lisbon", "w apple"] {
+            guard case .webSearch = rows(text).first else { Issue.record("\(text) should search first"); continue }
+        }
+        // No `g`: the last row already searches the default engine.
+        #expect(rows("g drive").filter { if case .webSearch = $0 { true } else { false } }.count == 1)
+    }
+
     @Test func neverMoreThanMaxRows() {
         #expect(rows("e").count <= Results.maxRows)
         #expect(rows("").isEmpty)
@@ -168,6 +203,24 @@ let timingAsserted = ProcessInfo.processInfo.environment["CI"] == nil
         #expect(named == ["Chrome (/Applications)", "Chrome (~/Applications)"])
         // Once the copy is gone, the original name comes back.
         #expect(Catalog.disambiguated([app("/Applications/Chrome.app")]).map(\.name) == ["Chrome"])
+    }
+
+    @Test func placesListOnlyFoldersThatExist() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        for folder in ["Desktop", "Downloads", "Library/Mobile Documents/com~apple~CloudDocs"] {
+            try FileManager.default.createDirectory(at: home.appending(path: folder), withIntermediateDirectories: true)
+        }
+        try Data().write(to: home.appending(path: "Music"))
+        let places = Catalog.places(home: home.path)
+        let names = places.map(\.name)
+        #expect(names.first == "Home")
+        for name in ["Desktop", "Downloads", "Applications", "Utilities", "Library", "iCloud Drive"] {
+            #expect(names.contains(name), "missing \(name)")
+        }
+        #expect(!names.contains("Music") && !names.contains("Documents"))
+        #expect(places.allSatisfy { $0.kind == .folder })
+        #expect(places.first { $0.name == "iCloud Drive" }?.aliases == ["iCloud"])
     }
 
     /// A watcher event rescans with the previous scan in hand.

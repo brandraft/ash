@@ -30,6 +30,9 @@ public struct CatalogCache: Sendable {
         }
         try string(build)
         try string(language)
+        // Folders and commands are cheap to list and are never scanned, so only
+        // apps and panes are kept.
+        let items = items.filter { $0.kind == .app || $0.kind == .settingsPane }
         guard let count = UInt32(exactly: items.count) else { throw CocoaError(.fileWriteUnknown) }
         integer(count)
         for item in items {

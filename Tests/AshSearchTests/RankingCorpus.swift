@@ -106,6 +106,13 @@ import Testing
         #expect(KeyboardLayout(mapping: ["a": "a", "z": "z"]).latin.isEmpty)
         #expect(Matcher.match(Query("丁文"), SearchKey("中文输入")) == nil)
         #expect(Matcher.match(Query("中文"), SearchKey("中文输入"))?.tier == .prefix)
+        // One character shares UTF-8 bytes with two others; it is not in them.
+        #expect(Matcher.match(Query("设"), SearchKey("访达")) == nil)
+        #expect(Matcher.match(Query("访"), SearchKey("访达"))?.tier == .prefix)
+        #expect(Matcher.match(Query("访达"), SearchKey("访问 达人"))?.tier == .wordChunks)
+        #expect(Matcher.match(Query("中入"), SearchKey("中文输入"))?.tier == .subsequence)
+        #expect(Matcher.match(Query("文入"), SearchKey("中文输入")) == nil)
+        #expect(Matcher.match(Query("cafe"), SearchKey("Café Ünïcode"))?.tier == .prefix)
         #expect(Matcher.match(Query("vslc"), SearchKey("Calc"))?.tier == .typo)
         #expect(Matcher.match(Query("csl"), SearchKey("Calculator"))?.tier == .typo)
         #expect(Matcher.match(Query("lac"), SearchKey("Lca"))?.tier == .typo)

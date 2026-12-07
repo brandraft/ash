@@ -211,6 +211,7 @@ private struct Evaluator {
 
     mutating func infix(left: inout Quantity, grouped: Bool, minimum: Int) throws -> Step? {
         var op: Character, strength: Int
+        var right: Int? = nil
         var consume = true
         switch token {
         case .op("!") where minimum <= 40:
@@ -242,7 +243,17 @@ private struct Evaluator {
         case .op("+"): op = "+"; strength = 10
         case .op("-"): op = "-"; strength = 10
         case .op("*"), .name("of"): op = "*"; strength = 20
-        case .op("/"): op = "/"; strength = 20
+        case .op("/"):
+            op = "/"; strength = 20
+            // "1/2 cup" is half a cup, not one per two cups: dividing a plain
+            // number by a number takes just that number, and the unit after it
+            // goes to the quotient. "10/2/4 cup" stays left to right.
+            if left.unit == nil {
+                var peek = lexer
+                if case .number = try peek.next(), case .name(let name) = try peek.next(), calculator.unit(name) != nil {
+                    right = 26
+                }
+            }
         case .op("^"): op = "^"; strength = 30
         case .op("("): op = "*"; strength = 20; consume = false
         case .name(let name):
@@ -273,7 +284,7 @@ private struct Evaluator {
         default: return nil
         }
         guard strength >= minimum else { return nil }
-        return .binary(op, strength + (op == "^" ? 0 : 1), consume)
+        return .binary(op, right ?? strength + (op == "^" ? 0 : 1), consume)
     }
 
     mutating func primary(_ depth: Int) throws -> Quantity {
@@ -317,6 +328,11 @@ private struct Evaluator {
         default: nil
         }
     }
+    /// Zero when `value` is within rounding error of it for an argument of size `x`.
+    static func snapped(_ value: Double, _ x: Double) -> Double {
+        abs(value) < 1e-15 * abs(x) ? 0 : value
+    }
+
     static func factorial(_ x: Double) throws -> Magnitude {
         guard let n = Int(exactly: x), (0...170).contains(n) else { throw CalcError.invalid }
         if n <= 20 {
@@ -370,9 +386,12 @@ private struct Evaluator {
         case "ln": result = log(x)
         case "log", "log10": result = log10(x)
         case "log2": result = log2(x)
-        case "sin": result = sin(x)
-        case "cos": result = cos(x)
-        case "tan": result = tan(x)
+        // sin(pi) is 1.2e-16 in floating point; show the 0 people expect.
+        case "sin": result = snapped(sin(x), x)
+        case "cos": result = snapped(cos(x), x)
+        case "tan":
+            guard snapped(cos(x), x) != 0 else { throw CalcError.invalid }
+            result = snapped(tan(x), x)
         case "asin": result = asin(x)
         case "acos": result = acos(x)
         case "atan": result = atan(x)

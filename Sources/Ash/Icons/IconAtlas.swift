@@ -127,7 +127,8 @@ final class IconAtlas {
             var paths: [String: String] = [:]
             var keys: [String: String] = [:]
             let settings = items.first { $0.id == Self.settingsPath }
-            for item in items {
+            // Commands draw a symbol instead of an icon.
+            for item in items where !item.isCommand {
                 let source = item.kind == .settingsPane ? settings : item
                 let path = source?.id ?? Self.settingsPath
                 let key = "\(path)|\(source?.modified.timeIntervalSinceReferenceDate.bitPattern ?? 0)|\(source?.infoModified?.timeIntervalSinceReferenceDate.bitPattern ?? 0)"
@@ -137,7 +138,9 @@ final class IconAtlas {
             let existing = MappedAtlas(url: url)
             var atlas = existing
             var fallback: [String: CGImage] = [:]
-            if existing.map({ Set($0.slots.keys) }) != Set(paths.keys) {
+            // Rewrite only for a missing tile. Spare tiles are harmless, and the
+            // launch index (no folders yet) must not drop what the scan adds back.
+            if !paths.keys.allSatisfy({ existing?.slots[$0] != nil }) {
                 do {
                     try Self.write(paths: paths, reusing: existing, appearance: appearance, to: url)
                     guard let updated = MappedAtlas(url: url) else { throw CocoaError(.fileReadCorruptFile) }
