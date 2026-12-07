@@ -282,6 +282,22 @@ enum Automation {
                   !app.onboarding.window.isVisible && app.onboarding.window.contentViewController == nil && launcher.isShown)
             launcher.hide()
 
+            // A reopen in the same turn as "Open Ash" opens Settings and never
+            // brings back the first-run window, blank or not.
+            app.onboarding.show(page: .type)
+            try? await Task.sleep(for: .milliseconds(500))
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                windowNumber: app.onboarding.window.windowNumber, context: nil, characters: "\r",
+                                                charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) { NSApp.sendEvent(event) }
+            }
+            _ = app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+            try? await Task.sleep(for: .milliseconds(300))
+            check("a reopen right after Open Ash shows Settings, not the first run",
+                  app.settings.window.isVisible && !app.onboarding.window.isVisible && app.onboarding.window.contentViewController == nil)
+            app.settings.window.orderOut(nil)
+            launcher.hide()
+
             // Opening Ash again during the first run brings that window back
             // instead of putting Settings, with the same controls, on top.
             app.onboarding.show()
