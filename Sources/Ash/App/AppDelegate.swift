@@ -17,7 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Reopen requests that arrive before launch is done are dropped: launch
     /// decides which window to show.
     private var launched = false
-    private(set) lazy var settingsModel = SettingsModel(hotKeys: hotKeys)
+    private(set) lazy var settingsModel = SettingsModel(hotKeys: hotKeys) { [weak self] in self?.launcher.apply($0) }
     private(set) lazy var settings = SettingsWindow(model: settingsModel)
     /// Made on first use, so nothing is built for people who never see it.
     private var onboardingWindow: OnboardingWindow?

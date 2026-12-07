@@ -30,11 +30,12 @@ enum Automation {
     static func keys(_ app: AppDelegate) {
         let launcher = app.launcher
         var failures = 0
-        func press(_ chars: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) async {
+        /// `ignoring` is the letter without ⌘, where a layout makes it differ.
+        func press(_ chars: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = [], ignoring: String? = nil) async {
             for type in [NSEvent.EventType.keyDown, .keyUp] {
                 guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                                              windowNumber: launcher.panel.windowNumber, context: nil, characters: chars,
-                                             charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code) else { failures += 1; return }
+                                             charactersIgnoringModifiers: ignoring ?? chars, isARepeat: false, keyCode: code) else { failures += 1; return }
                 NSApp.sendEvent(event)
             }
             // One key per run loop turn, as typing is: undo groups close between them.
@@ -212,6 +213,41 @@ enum Automation {
             click(.control)
             check("⌃-click on a row does nothing", opened == nil && launcher.isShown)
 
+            // ⌘R shows an app or folder in Finder. Any other row beeps and Ash stays.
+            var revealed: URL?
+            launcher.onReveal = { revealed = $0 }
+            await type("applications")
+            await press("r", 15, .command)
+            check("⌘R shows a folder in Finder", revealed?.path == "/Applications" && !launcher.isShown && launcher.field.stringValue.isEmpty)
+            launcher.show()
+            await type("safari")
+            let safari = topItem()
+            revealed = nil
+            // Russian: к is on the R key.
+            await press("к", 15, .command)
+            // Safari's bundle is a link in Applications to a hidden system folder.
+            check("⌘R by key position shows an app in Finder, by its link in Applications",
+                  safari?.kind == .app && revealed?.path == "/Applications/Safari.app" && !launcher.isShown)
+            // Dvorak – QWERTY ⌘: with ⌘, the R key types r, though Dvorak puts p there.
+            launcher.show()
+            await type("safari")
+            revealed = nil
+            await press("r", 15, .command, ignoring: "p")
+            check("⌘R follows a layout's ⌘ letters", revealed?.path == "/Applications/Safari.app")
+            launcher.show()
+            await type("safari")
+            revealed = nil
+            await press("o", 31, .command, ignoring: "r")
+            check("⌘ and the key Dvorak calls r is not ⌘R there", revealed == nil && launcher.isShown)
+            launcher.show()
+            for (typed, name) in [("8*9", "a calculation"), ("lock", "a command"), ("github.com", "a website"), ("", "nothing typed")] {
+                await type(typed)
+                revealed = nil
+                await press("r", 15, .command)
+                check("⌘R on \(name) does nothing", revealed == nil && launcher.isShown && launcher.field.stringValue == typed)
+            }
+            launcher.onReveal = nil
+
             for letter in "abcdefghijklmnopqrstuvwxyz" {
                 await type(String(letter))
                 if store.results.contains(where: { if case .open(let item) = $0 { item.isCommand } else { false } }) {
@@ -258,6 +294,53 @@ enum Automation {
             await type("١.١.١.١")
             check("Arabic-Indic digits do not crash", launcher.isShown && launcher.store.results.last == .webSearch("١.١.١.١", .google))
             launcher.onOpen = nil
+
+            // Style and appearance, as Settings sets them.
+            /// Whether a click on the second row reaches the rows, not the background.
+            @MainActor func rowTakesClicks() -> Bool {
+                guard let root = launcher.panel.contentView, let frame = root.superview, store.results.count > 1 else { return false }
+                let inWindow = launcher.resultList.convert(NSPoint(x: 40, y: Metrics.rowHeight * 1.5), to: nil)
+                return root.hitTest(frame.convert(inWindow, from: nil))?.isDescendant(of: launcher.resultList) ?? false
+            }
+            let defaults = UserDefaults.standard
+            let savedDefaults = ["LauncherStyle", "LauncherAppearance"].map { ($0, defaults.object(forKey: $0)) }
+            let savedLook = app.settingsModel.look
+            // Opened and closed empty, so no new shadow is owed before the style changes.
+            launcher.hide()
+            launcher.show()
+            launcher.hide()
+            app.settingsModel.setLook(LauncherLook(style: .solid, theme: .dark))
+            check("the look is saved", LauncherLook.saved() == LauncherLook(style: .solid, theme: .dark))
+            var styleShadows = launcher.panel.shadowInvalidations
+            launcher.show()
+            check("a new style gets a new shadow", launcher.panel.shadowInvalidations > styleShadows)
+            await type("s")
+            var behind = launcher.backgroundView
+            check("Solid puts the field and rows on a solid fill", behind is SolidBackgroundView && launcher.field.isDescendant(of: behind)
+                  && launcher.resultList.isDescendant(of: behind) && store.results.count > 1
+                  && behind.frame.height == Metrics.height(rows: store.results.count))
+            check("Solid rows take clicks", rowTakesClicks())
+            check("Dark makes the launcher dark", launcher.panel.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
+            check("the solid launcher takes keys", launcher.panel.isKeyWindow && launcher.panel.firstResponder === launcher.field.currentEditor())
+            launcher.hide()
+            launcher.show()
+            launcher.hide()
+            app.settingsModel.setLook(LauncherLook(style: .glass, theme: .light))
+            styleShadows = launcher.panel.shadowInvalidations
+            launcher.show()
+            behind = launcher.backgroundView
+            check("Glass comes back, fitting the empty field", behind is NSGlassEffectView && launcher.field.isDescendant(of: behind)
+                  && behind.frame.height == Metrics.fieldHeight && launcher.panel.shadowInvalidations > styleShadows)
+            check("Light makes the launcher light", launcher.panel.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .aqua)
+            await type("s")
+            check("Glass rows take clicks", rowTakesClicks())
+            launcher.hide()
+            app.settingsModel.setLook(LauncherLook(style: .glass, theme: .system))
+            check("System follows the system", launcher.panel.appearance == nil)
+            app.settingsModel.setLook(savedLook)
+            for (key, value) in savedDefaults {
+                if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+            }
 
             // If something hides Ash, the shortcut must still open it.
             launcher.hide()
@@ -598,11 +681,12 @@ enum Automation {
                        ("star", "8*9"), ("times-x", "8x9"), ("equals", "8*9="), ("thousands", "1 000 * 3"), ("implicit", "2(3+4)"),
                        ("modulo", "10 % 3"), ("arabic-ip", "١.١.١.١"), ("gcd-nan", "gcd(1, NaN)"),
                        ("folder", "applications"), ("command", "lock"),
-                       ("keyword", "gh ash"), ("shadow-list", "s"), ("shadow-reopen", "")]
+                       ("keyword", "gh ash"), ("solid-empty", ""), ("solid-apps", "s"), ("solid-calculation", "100 usd to eur"),
+                       ("shadow-list", "s"), ("shadow-reopen", "")]
         var remaining = queries.flatMap { q in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)].map { (q.0, q.1, $0.0, $0.1) } }[...]
         func next() {
             guard let (name, query, theme, appearance) = remaining.popFirst() else { return windows() }
-            launcher.panel.appearance = NSAppearance(named: appearance)
+            launcher.apply(LauncherLook(style: name.hasPrefix("solid") ? .solid : .glass, theme: appearance == .darkAqua ? .dark : .light))
             // Without the backdrop the window is clear below the glass, so
             // the picture shows the shadow the window server draws.
             backdrop?.isHidden = name.hasPrefix("shadow")

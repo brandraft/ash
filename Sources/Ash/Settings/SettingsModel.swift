@@ -14,10 +14,15 @@ final class SettingsModel {
     private(set) var installed = false
     private(set) var loginEnabled = false
     private(set) var needsApproval = false
+    private(set) var look = LauncherLook.saved()
+    @ObservationIgnored private let applyLook: (LauncherLook) -> Void
     /// Where Spotlight's shortcut is read from; the self-test swaps it.
     @ObservationIgnored var systemPrefs: () -> [String: Any]? = HotKey.systemPrefs
 
-    init(hotKeys: HotKeys) { self.hotKeys = hotKeys }
+    init(hotKeys: HotKeys, applyLook: @escaping (LauncherLook) -> Void) {
+        self.hotKeys = hotKeys
+        self.applyLook = applyLook
+    }
 
     func refresh() {
         active = hotKeys.slot.active
@@ -51,6 +56,13 @@ final class SettingsModel {
             refused = key
         }
         refresh()
+    }
+
+    func setLook(_ look: LauncherLook) {
+        guard look != self.look else { return }
+        self.look = look
+        look.save()
+        applyLook(look)
     }
 
     func setLogin(_ on: Bool) {
