@@ -14,19 +14,19 @@ final class SettingsModel {
     private(set) var installed = false
     private(set) var loginEnabled = false
     private(set) var needsApproval = false
+    /// Where Spotlight's shortcut is read from; the self-test swaps it.
+    var systemPrefs: () -> [String: Any]? = HotKey.systemPrefs
 
     init(hotKeys: HotKeys) { self.hotKeys = hotKeys }
 
     func refresh() {
         active = hotKeys.slot.active
-        spotlight = active?.isTakenBySpotlight(prefs: HotKey.systemPrefs()) ?? false
+        spotlight = active?.isTakenBySpotlight(prefs: systemPrefs()) ?? false
         secureInput = HotKeys.isSecureInputActive
         if let refused, let active {
             shortcutNote = "macOS refused \(refused.title), so Ash still opens with \(active.title)."
         } else if let refused {
             shortcutNote = "macOS refused \(refused.title). Choose it again or pick another shortcut."
-        } else if let active, spotlight {
-            shortcutNote = "Spotlight is using \(active.title). Turn off “Show Spotlight search” in Keyboard Shortcuts → Spotlight."
         } else {
             shortcutNote = active == nil ? "No shortcut is active. Choose one to open Ash." : ""
         }
@@ -34,6 +34,13 @@ final class SettingsModel {
         let status = LoginItem.status
         needsApproval = installed && status == .requiresApproval
         loginEnabled = installed && (status == .enabled || needsApproval)
+    }
+
+    /// Spotlight's claim alone, cheap enough to check every second while the
+    /// steps to turn it off are on screen.
+    func refreshSpotlight() {
+        let taken = active?.isTakenBySpotlight(prefs: systemPrefs()) ?? false
+        if taken != spotlight { spotlight = taken }
     }
 
     func select(_ key: HotKey) {
@@ -52,7 +59,7 @@ final class SettingsModel {
     }
 
     func openKeyboardShortcuts() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Shortcuts") {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Spotlight") {
             NSWorkspace.shared.open(url)
         }
     }

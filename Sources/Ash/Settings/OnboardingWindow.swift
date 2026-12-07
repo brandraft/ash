@@ -14,8 +14,9 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
     init(settings: SettingsModel, onOpen: @escaping () -> Void) {
         self.settings = settings
         self.onOpen = onOpen
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 470),
-                          styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: true)
+        window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 470),
+                         styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: true)
+        window.hidesOnDeactivate = false
         window.title = "Welcome to Ash"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
@@ -32,8 +33,7 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
             settings: settings, page: page) { [weak self] in self?.finish() })
         window.setContentSize(NSSize(width: 560, height: 470))
         window.center()
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
+        window.present()
     }
 
     private func finish() {

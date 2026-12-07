@@ -298,15 +298,19 @@ enum Automation {
             app.settings.window.orderOut(nil)
             launcher.hide()
 
+            /// In front of every app's windows, not just Ash's.
+            @MainActor func inFront(_ window: NSWindow) -> Bool {
+                let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+                let normal = list.filter { ($0[kCGWindowLayer as String] as? Int) == 0 }
+                return (normal.first?[kCGWindowNumber as String] as? Int) == window.windowNumber
+            }
             // Opening Ash again during the first run brings that window back
             // instead of putting Settings, with the same controls, on top.
             app.onboarding.show()
             try? await Task.sleep(for: .milliseconds(300))
             _ = app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: true)
             try? await Task.sleep(for: .milliseconds(300))
-            // In front, not key: a run started over SSH may not take focus.
-            check("reopening during the first run keeps it in front",
-                  app.onboarding.window.isVisible && NSApp.orderedWindows.first === app.onboarding.window)
+            check("reopening during the first run keeps it in front", inFront(app.onboarding.window))
             check("reopening during the first run opens no Settings", !app.settings.window.isVisible)
             // Hidden, Ash still has the first run open: Settings must not appear over it.
             NSApp.hide(nil)
@@ -320,6 +324,27 @@ enum Automation {
             try? await Task.sleep(for: .milliseconds(300))
             check("reopening afterwards shows Settings", app.settings.window.isVisible)
             app.settings.window.orderOut(nil)
+
+            // ⌘, in the launcher opens Settings in front, ready for keys. The
+            // launcher never makes Ash active, and over SSH macOS won't either,
+            // which is the case that left Settings behind the front app.
+            launcher.show()
+            await type("s")
+            await press(",", 43, .command)
+            try? await Task.sleep(for: .milliseconds(400))
+            check("⌘, in the launcher opens Settings", app.settings.window.isVisible && !launcher.isShown)
+            check("Settings opens in front of other apps", inFront(app.settings.window))
+            check("Settings takes keys", app.settings.window.isKeyWindow)
+            app.settings.window.orderOut(nil)
+            // During the first run, ⌘, brings that window forward the same way.
+            app.onboarding.show()
+            app.onboarding.window.orderBack(nil)
+            launcher.show()
+            await press(",", 43, .command)
+            try? await Task.sleep(for: .milliseconds(400))
+            check("⌘, during the first run brings it in front, ready for keys",
+                  inFront(app.onboarding.window) && app.onboarding.window.isKeyWindow && !app.settings.window.isVisible)
+            app.onboarding.window.close()
 
             // One shortcut at a time.
             let originalKey = HotKey.saved()
@@ -337,6 +362,27 @@ enum Automation {
             check("the shortcut closes Ash", !launcher.isShown)
             app.settings.select(.optionSpace)
             check("back to ⌥Space", app.hotKeys.slot.active == .optionSpace && carbonCanRegister(.commandSpace) && !carbonCanRegister(.optionSpace))
+
+            // The ⌘Space guide: a page of its own in the first run, steps in
+            // Settings, both following Spotlight's shortcut as it changes.
+            check("choosing ⌘Space adds the Spotlight page, ⌥Space does not",
+                  OnboardingView.pages(for: .commandSpace) == [.welcome, .spotlight, .type]
+                  && OnboardingView.pages(for: .optionSpace) == [.welcome, .type])
+            let model = app.settingsModel
+            model.systemPrefs = { nil } // As on a new Mac: Spotlight has ⌘Space.
+            app.settings.select(.commandSpace)
+            check("Settings sees Spotlight holding ⌘Space", model.spotlight)
+            app.settings.show()
+            try? await Task.sleep(for: .milliseconds(400))
+            let tall = app.settings.window.frame.height
+            app.onboarding.show(page: .spotlight)
+            try? await Task.sleep(for: .milliseconds(400))
+            model.systemPrefs = { ["64": ["enabled": false]] } // Turned off in System Settings.
+            try? await Task.sleep(for: .milliseconds(1500))
+            check("the guide sees Spotlight let go within a second", !model.spotlight)
+            app.onboarding.window.close()
+            check("Settings drops the steps and fits again", app.settings.window.frame.height < tall - 40)
+            model.systemPrefs = HotKey.systemPrefs
             app.settings.select(originalKey)
             app.settings.window.orderOut(nil)
 
@@ -525,15 +571,30 @@ enum Automation {
             }
         }
         /// Each onboarding page, then Settings, then the menu bar glyph.
+        /// Spotlight's shortcut is faked, on or off, so pictures don't depend
+        /// on the Mac's own setting.
         func windows() {
             launcher.hide()
-            let pages: [(String, OnboardingView.Page?)] = OnboardingView.Page.allCases.map { ("onboarding-\($0.rawValue + 1)", $0) }
-                + [("preferences", nil)]
-            var shots = pages.flatMap { w in
-                [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)].map { (w.0, w.1, $0.0, $0.1) }
+            let originalKey = HotKey.saved()
+            let held: () -> [String: Any]? = { nil }
+            let free: () -> [String: Any]? = { ["64": ["enabled": false]] }
+            let windows: [(String, OnboardingView.Page?, HotKey, () -> [String: Any]?)] = [
+                ("onboarding-1", .welcome, .optionSpace, held), ("onboarding-1-cmd", .welcome, .commandSpace, held),
+                ("onboarding-2", .spotlight, .commandSpace, held), ("onboarding-2-done", .spotlight, .commandSpace, free),
+                ("onboarding-3", .type, .commandSpace, held),
+                ("preferences", nil, .optionSpace, held), ("preferences-cmd", nil, .commandSpace, held),
+            ]
+            var shots = windows.flatMap { w in
+                [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)].map { (w.0, w.1, w.2, w.3, $0.0, $0.1) }
             }[...]
             func shoot() {
-                guard let (name, page, theme, appearance) = shots.popFirst() else { return glyph() }
+                guard let (name, page, key, prefs, theme, appearance) = shots.popFirst() else {
+                    app.settingsModel.systemPrefs = HotKey.systemPrefs
+                    app.settings.select(originalKey)
+                    return glyph()
+                }
+                app.settingsModel.systemPrefs = prefs
+                app.settings.select(key)
                 let window = page == nil ? app.settings.window : app.onboarding.window
                 window.appearance = NSAppearance(named: appearance)
                 if let page { app.onboarding.show(page: page) } else { app.settings.show() }

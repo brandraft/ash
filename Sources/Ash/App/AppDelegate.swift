@@ -104,8 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func openSettings() {
         launcher.hide()
         if let onboarding = onboardingWindow, onboarding.isOpen {
-            NSApp.activate()
-            onboarding.window.makeKeyAndOrderFront(nil)
+            onboarding.window.present()
         } else {
             settings.show()
         }
