@@ -67,6 +67,9 @@ let timingAsserted = ProcessInfo.processInfo.environment["CI"] == nil
         // Rounding noise becomes 0, a tiny true value does not.
         #expect(calc.evaluate("sin(pi)") == "0")
         #expect(calc.evaluate("sin(1e-20)").map { $0 != "0" } == true)
+        #expect(calc.evaluate("sin(1000*pi)") == "0")
+        #expect(calc.evaluate("sin(1e15)").map { $0.hasPrefix("0.858") } == true)
+        #expect(calc.evaluate("tan(1e15)") != nil)
     }
 
     @Test func evaluationIsFast() throws {

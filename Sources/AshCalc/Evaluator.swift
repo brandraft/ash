@@ -328,9 +328,10 @@ private struct Evaluator {
         default: nil
         }
     }
-    /// Zero when `value` is within rounding error of it for an argument of size `x`.
+    /// Zero when `value` is within rounding error of it for an argument of size
+    /// `x`. Only tiny values: for a huge angle the bound would swallow real ones.
     static func snapped(_ value: Double, _ x: Double) -> Double {
-        abs(value) < 1e-15 * abs(x) ? 0 : value
+        abs(value) < 1e-15 * abs(x) && abs(value) < 1e-9 ? 0 : value
     }
 
     static func factorial(_ x: Double) throws -> Magnitude {

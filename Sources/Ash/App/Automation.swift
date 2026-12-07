@@ -282,6 +282,22 @@ enum Automation {
                   !app.onboarding.window.isVisible && app.onboarding.window.contentViewController == nil && launcher.isShown)
             launcher.hide()
 
+            // Opening Ash again during the first run brings that window back
+            // instead of putting Settings, with the same controls, on top.
+            app.onboarding.show()
+            try? await Task.sleep(for: .milliseconds(300))
+            _ = app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: true)
+            try? await Task.sleep(for: .milliseconds(300))
+            // In front, not key: a run started over SSH may not take focus.
+            check("reopening during the first run keeps it in front",
+                  app.onboarding.window.isVisible && NSApp.orderedWindows.first === app.onboarding.window)
+            check("reopening during the first run opens no Settings", !app.settings.window.isVisible)
+            app.onboarding.window.orderOut(nil)
+            _ = app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+            try? await Task.sleep(for: .milliseconds(300))
+            check("reopening afterwards shows Settings", app.settings.window.isVisible)
+            app.settings.window.orderOut(nil)
+
             // One shortcut at a time.
             let originalKey = HotKey.saved()
             app.settings.select(.commandSpace)

@@ -1,5 +1,5 @@
-import AppKit
 import AshCore
+import Foundation
 
 /// Runs Ash's own commands. None of them needs a permission.
 @MainActor

@@ -20,14 +20,18 @@ struct OnboardingView: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                content(page)
-                    .id(page)
-                    .transition(transition)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                // Scrolls only if notes make a page taller than the window.
+                ScrollView {
+                    content(page)
+                        .padding(.horizontal, 44)
+                        .padding(.top, 36)
+                        .padding(.bottom, 8)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .id(page)
+                .transition(transition)
             }
             .clipped()
-            .padding(.horizontal, 44)
-            .padding(.top, 36)
             footer
         }
         .frame(width: 560, height: 470)
@@ -106,7 +110,7 @@ private struct WelcomePage: View {
             }
             ShortcutPicker(settings: settings)
                 .padding(.top, 10)
-            LoginToggle(settings: settings)
+            LoginToggle(settings: settings, alignment: .center)
                 .padding(.top, 4)
         }
         .multilineTextAlignment(.center)
@@ -239,9 +243,10 @@ struct ShortcutPicker: View {
 
 struct LoginToggle: View {
     let settings: SettingsModel
+    var alignment = HorizontalAlignment.leading
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: alignment, spacing: 6) {
             Toggle("Open Ash at login", isOn: Binding(get: { settings.loginEnabled }, set: settings.setLogin))
                 .disabled(!settings.installed)
             if !settings.installed {
