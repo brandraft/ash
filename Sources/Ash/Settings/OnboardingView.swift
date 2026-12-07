@@ -1,20 +1,31 @@
 import AshCore
 import SwiftUI
 
-/// The first-run window: the shortcut and login, then what to type.
+/// The first-run window: the shortcut and login, then what to type. A
+/// shortcut Spotlight also uses, like ⌘Space, adds a page in between that
+/// frees it.
 struct OnboardingView: View {
-    enum Page: Int, CaseIterable { case welcome, type }
+    enum Page { case welcome, spotlight, type }
+
+    static func pages(spotlight: Bool) -> [Page] {
+        spotlight ? [.welcome, .spotlight, .type] : [.welcome, .type]
+    }
 
     let settings: SettingsModel
     let finish: () -> Void
     @State private var page: Page
     @State private var forward = true
+    /// Whether the Spotlight page was shown for the current shortcut. The
+    /// page stays after Spotlight lets go, so Back and the dots don't shift
+    /// under the person.
+    @State private var guided: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(settings: SettingsModel, page: Page = .welcome, finish: @escaping () -> Void) {
         self.settings = settings
         self.finish = finish
         _page = State(initialValue: page)
+        _guided = State(initialValue: page == .spotlight)
     }
 
     var body: some View {
@@ -35,6 +46,7 @@ struct OnboardingView: View {
             footer
         }
         .frame(width: 560, height: 470)
+        .onChange(of: settings.active) { guided = false }
     }
 
     /// The new page slides in from the side it comes from. The old page only
@@ -45,28 +57,32 @@ struct OnboardingView: View {
         return .asymmetric(insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity), removal: .opacity)
     }
 
+    private var pages: [Page] { Self.pages(spotlight: settings.spotlight || guided) }
+    private var index: Int { pages.firstIndex(of: page) ?? 0 }
+
     private func go(_ next: Page) {
-        forward = next.rawValue > page.rawValue
+        forward = (pages.firstIndex(of: next) ?? 0) > index
+        if next == .spotlight { guided = true }
         withAnimation(reduceMotion ? .default : .smooth(duration: 0.35)) { page = next }
     }
 
     private var footer: some View {
         HStack(spacing: 12) {
             HStack(spacing: 7) {
-                ForEach(Page.allCases, id: \.self) { p in
+                ForEach(pages, id: \.self) { p in
                     Circle()
                         .fill(p == page ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary))
                         .frame(width: 7, height: 7)
                 }
             }
             .accessibilityElement()
-            .accessibilityLabel("Page \(page.rawValue + 1) of \(Page.allCases.count)")
+            .accessibilityLabel("Page \(index + 1) of \(pages.count)")
             Spacer()
-            if let previous = Page(rawValue: page.rawValue - 1) {
-                Button("Back") { go(previous) }
+            if index > 0 {
+                Button("Back") { go(pages[index - 1]) }
             }
-            if let next = Page(rawValue: page.rawValue + 1) {
-                Button("Continue") { go(next) }
+            if index + 1 < pages.count {
+                Button("Continue") { go(pages[index + 1]) }
                     .keyboardShortcut(.defaultAction)
             } else {
                 Button("Open Ash", action: finish)
@@ -80,6 +96,7 @@ struct OnboardingView: View {
     @ViewBuilder private func content(_ page: Page) -> some View {
         switch page {
         case .welcome: WelcomePage(settings: settings)
+        case .spotlight: SpotlightPage(settings: settings)
         case .type: TypePage()
         }
     }
@@ -96,7 +113,9 @@ private struct WelcomePage: View {
                 Image(nsImage: icon).resizable().frame(width: 104, height: 104).accessibilityHidden(true)
             }
             Text("Welcome to Ash").font(.largeTitle.weight(.semibold))
-            if let active = settings.active {
+            if let active = settings.active, settings.spotlight {
+                Text("Spotlight uses \(active.title) too. Next, free it for Ash.").font(.title3)
+            } else if let active = settings.active {
                 HStack(spacing: 6) {
                     Text("Press")
                     KeyCaps(active.title)
@@ -108,13 +127,26 @@ private struct WelcomePage: View {
             } else {
                 Text("Choose a shortcut to open Ash.").font(.title3)
             }
-            ShortcutPicker(settings: settings)
+            // Freeing it from Spotlight is the next page.
+            ShortcutPicker(settings: settings, explainsSpotlight: false)
                 .padding(.top, 10)
             LoginToggle(settings: settings, alignment: .center)
                 .padding(.top, 4)
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
+    }
+}
+
+private struct SpotlightPage: View {
+    let settings: SettingsModel
+
+    var body: some View {
+        let key = settings.active?.title ?? "the shortcut"
+        PageLayout(title: "Free up \(key)",
+                   subtitle: settings.spotlight ? "\(key) opens Spotlight until you turn its shortcut off." : "Spotlight no longer uses \(key).") {
+            SpotlightSteps(settings: settings)
+        }
     }
 }
 
@@ -221,6 +253,7 @@ struct KeyCaps: View {
 struct ShortcutPicker: View {
     let settings: SettingsModel
     var alignment = HorizontalAlignment.center
+    var explainsSpotlight = true
 
     var body: some View {
         VStack(alignment: alignment, spacing: 6) {
@@ -232,7 +265,11 @@ struct ShortcutPicker: View {
             if !settings.shortcutNote.isEmpty {
                 Text(settings.shortcutNote).font(.callout).foregroundStyle(.secondary)
             }
-            if settings.spotlight { Button("Open Keyboard Shortcuts…", action: settings.openKeyboardShortcuts).controlSize(.small) }
+            if explainsSpotlight, settings.spotlight, let active = settings.active {
+                Text("Spotlight uses \(active.title) too. To free it for Ash:")
+                    .font(.callout).foregroundStyle(.secondary)
+                SpotlightSteps(settings: settings).padding(.top, 4)
+            }
             if settings.secureInput {
                 Text("Another app has Secure Keyboard Entry turned on, so shortcuts cannot open Ash right now.")
                     .font(.callout).foregroundStyle(.secondary)
@@ -256,5 +293,68 @@ struct LoginToggle: View {
                 Button("Open Login Items…", action: settings.openLoginItems).controlSize(.small)
             }
         }
+    }
+}
+
+/// How to take the shortcut back from Spotlight. Checks once a second while
+/// on screen: the first run then confirms the moment Spotlight lets go, and
+/// Settings drops the steps.
+struct SpotlightSteps: View {
+    let settings: SettingsModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if settings.spotlight {
+                StepRow(number: 1) {
+                    Button("Open Keyboard Settings…", action: settings.openKeyboardSettings)
+                }
+                StepRow(number: 2, text: "Click “Keyboard Shortcuts…”, then choose Spotlight.")
+                StepRow(number: 3, text: "Turn off “Show Spotlight search”.")
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Waiting for Spotlight to let go of \(settings.active?.title ?? "the shortcut")…")
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .accessibilityElement(children: .combine)
+            } else if let active = settings.active {
+                Label {
+                    Text("Done. \(active.title) opens Ash.")
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                }
+                .font(.title3)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .task {
+            while (try? await Task.sleep(for: .seconds(1))) != nil {
+                settings.refreshSpotlight()
+            }
+        }
+    }
+}
+
+/// A numbered step. The number is only drawn: VoiceOver reads the steps in
+/// order without it.
+private struct StepRow<Content: View>: View {
+    let number: Int
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("\(number)")
+                .font(.callout.weight(.semibold).monospacedDigit())
+                .frame(width: 22, height: 22)
+                .background(.quaternary, in: .circle)
+                .accessibilityHidden(true)
+            content.fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+extension StepRow where Content == Text {
+    init(number: Int, text: String) {
+        self.init(number: number) { Text(text) }
     }
 }
